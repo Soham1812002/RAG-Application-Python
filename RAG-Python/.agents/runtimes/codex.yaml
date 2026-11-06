@@ -1,0 +1,80 @@
+apiVersion: agent-framework/v1
+kind: Runtime
+id: codex
+name: OpenAI Codex
+version_tested: "AGENTS.md instruction model; subagent/skill support varies by client and version"
+confidence: medium
+
+adapter:
+  mode: generated
+  entrypoint: AGENTS.md
+  generate_command: "python3 .agents/tools/export.py --runtime codex"
+  generated_files:
+    - path: AGENTS.md
+      source: .agents/manifest.yaml
+      transform: entrypoint
+  canonical_source: .agents/
+  do_not_hand_edit: true
+  notes: >-
+    Codex reads repository AGENTS.md instructions. This framework keeps the full
+    instructions in AGENT.md and generates AGENTS.md as a pointer plus a compact
+    catalog. No vendor-specific agent directory is generated unless the client
+    version is verified to support one.
+
+capabilities:
+  project_instructions:
+    supported: true
+    path: AGENTS.md
+    notes: "Root AGENTS.md is discovered automatically; nested AGENTS.md files may override it."
+  subagents:
+    supported: false
+    notes: >-
+      Do not assume a subagent API. If the installed client provides one, map
+      canonical agents manually and keep the same author/reviewer separation.
+  skills:
+    supported: false
+    notes: >-
+      Do not assume native skill discovery. The orchestrator reads
+      .agents/skills/<id>/SKILL.md when the skill is relevant.
+  hooks:
+    supported: false
+    mechanism: "none for tool guardrails; turn-completion notification at most"
+    notes: "Lifecycle guards are instruction-level and must be enforced by the orchestrator."
+  workflows:
+    supported: false
+    fallback: "Execute workflow YAML sequentially in one session."
+  permissions:
+    supported: partial
+    mechanism: "sandbox and approval modes"
+    notes: "Read-only roles are enforced by instruction, not by per-agent tool isolation."
+
+hook_mapping:
+  session_start: "entrypoint instruction"
+  pre_tool_use: "none; instruction-level refusal"
+  post_edit: "none; orchestrator runs checks"
+  pre_commit: "git pre-commit hook or CI"
+  task_complete: "none; orchestrator emits the summary"
+
+fallbacks:
+  - feature: subagents
+    fallback: >-
+      Adopt each required agent's AGENT.md role sequentially. Keep planning,
+      implementation and review in separate passes, and never self-approve.
+  - feature: skills
+    fallback: "Read the relevant SKILL.md explicitly and follow its procedure."
+  - feature: hooks
+    fallback: "Use the hooks/README.md manual checklist before edits, commits and completion."
+  - feature: parallel_execution
+    fallback: "Run tasks sequentially; report that concurrency was unavailable."
+
+limitations:
+  - "No enforced per-agent permissions or read-only sandbox per role."
+  - "Fresh-context isolation between author and reviewer is not guaranteed; use separate sessions when possible."
+  - "Workflow DAG and approval gates are advisory instructions."
+  - "Hook enforcement is not available; destructive-command protection depends on the client sandbox and model compliance."
+
+verification:
+  - "Confirm AGENTS.md is loaded at session start and points to AGENT.md."
+  - "Confirm the client version's subagent/skill support before enabling those paths."
+  - "Run a read-only task and confirm the agent does not edit files."
+  - "Verify validation commands are executed rather than assumed."

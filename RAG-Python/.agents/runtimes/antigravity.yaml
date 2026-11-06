@@ -1,0 +1,81 @@
+apiVersion: agent-framework/v1
+kind: Runtime
+id: antigravity
+name: Google Antigravity
+version_tested: "not verified against an installed build"
+confidence: low
+
+adapter:
+  mode: generated
+  entrypoint: AGENTS.md
+  generate_command: "python3 .agents/tools/export.py --runtime antigravity"
+  generated_files:
+    - path: AGENTS.md
+      source: .agents/manifest.yaml
+      transform: entrypoint
+  canonical_source: .agents/
+  do_not_hand_edit: true
+  notes: >-
+    Antigravity's customization surface changes between builds and was not
+    verified for this framework. Only the shared AGENTS.md pointer is generated;
+    no .agent/, rules, workflow or skill directories are written.
+
+capabilities:
+  project_instructions:
+    supported: unverified
+    path: AGENTS.md
+    notes: "AGENTS.md is the lowest-common-denominator entrypoint. Confirm discovery in the installed build."
+  subagents:
+    supported: unverified
+    notes: "Do not assume a subagent API or per-agent permissions."
+  skills:
+    supported: unverified
+    notes: "Read .agents/skills/<id>/SKILL.md explicitly."
+  hooks:
+    supported: false
+    notes: "No verified lifecycle hook mechanism; use instruction-level guardrails."
+  workflows:
+    supported: false
+    fallback: "Execute workflow YAML in a single agent session."
+  permissions:
+    supported: unverified
+    notes: "Use the product's sandbox/approval settings; do not rely on the framework for enforcement."
+  artifacts:
+    supported: unverified
+    notes: "Browser/artifact features may help verification; do not assume they exist."
+
+hook_mapping:
+  session_start: "entrypoint instruction"
+  pre_tool_use: "none verified; instruction-level refusal"
+  post_edit: "none; run checks manually"
+  pre_commit: "git pre-commit hook or CI"
+  task_complete: "none; emit the summary"
+
+fallbacks:
+  - feature: subagents
+    fallback: >-
+      Single-agent role simulation: perform planning, implementation and review
+      in separate passes using the canonical AGENT.md files. State that role
+      isolation was simulated.
+  - feature: skills
+    fallback: "Read the relevant SKILL.md explicitly."
+  - feature: hooks
+    fallback: "Manual checklist from hooks/README.md before edits, commits and completion."
+  - feature: generated_agents
+    fallback: "Do not create vendor files until the installed build's format is verified."
+
+limitations:
+  - "Unverified instruction discovery: confirm that AGENTS.md is read before relying on it."
+  - "No verified subagent isolation, permissions, skills or hooks."
+  - "Workflow DAG, parallel execution and approval gates are advisory."
+  - "Do not generate or overwrite product-specific agent/rules directories without a verified schema."
+
+verification:
+  - "Ask the agent to state the first three instructions from AGENT.md; if it cannot, AGENTS.md is not being read."
+  - "Confirm the product's current customization documentation before adding vendor files."
+  - "Run a small read-only task and confirm no file edits occur."
+  - "Record the installed version and update confidence/capabilities after verification."
+
+migration_notes:
+  - "If Antigravity adds native rules/agents, add a transform to export.py and document the schema here."
+  - "Never copy canonical instructions into a vendor file by hand; extend the exporter."

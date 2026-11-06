@@ -1,0 +1,174 @@
+apiVersion: agent-framework/v1
+kind: HookSet
+id: default
+name: Default Lifecycle Hooks
+version: 1.0.0
+description: >-
+  Runtime-neutral hook intents. Each runtime adapter maps these to its native
+  mechanism where available; otherwise the orchestrator executes the documented
+  fallback manually. Hooks are guardrails, not a sandbox.
+defaults:
+  missing_tool: warn_and_skip
+  timeout_seconds: 120
+  approval_fallback: ask_and_wait
+  fail_closed: true
+
+hooks:
+  - id: load-session-context
+    event: session_start
+    purpose: Load the canonical manifest and orchestrator before any work.
+    action: instruct
+    instruction: >-
+      Read .agents/manifest.yaml, AGENT.md and .agents/README.md. Detect the
+      project state before responding to a development request.
+    required: true
+    fallback: "The orchestrator performs this as its startup protocol."
+
+  - id: block-destructive-shell
+    event: pre_tool_use
+    purpose: Prevent irreversible commands without explicit approval.
+    match:
+      tool: shell
+      any_of:
+        - "rm -rf"
+        - "git reset --hard"
+        - "git clean -fd"
+        - "git clean -fdx"
+        - "git push --force"
+        - "git push -f"
+        - "git filter-branch"
+        - "git filter-repo"
+        - "DROP TABLE"
+        - "DROP DATABASE"
+        - "TRUNCATE"
+        - "alembic downgrade base"
+        - "alembic downgrade 0"
+        - "shutdown"
+        - "mkfs"
+    action: require_approval
+    required: true
+    message: >-
+      This command is destructive or irreversible. State the exact target,
+      impact, backup and rollback plan, then wait for explicit user approval.
+    fallback: "Orchestrator must refuse and request approval before executing."
+
+  - id: protect-secret-files
+    event: pre_tool_use
+    purpose: Avoid reading or printing credentials and private keys.
+    match:
+      tool: read
+      path_any_of:
+        - ".env"
+        - ".env.*"
+        - "*.pem"
+        - "*.key"
+        - "id_rsa"
+        - "id_ed25519"
+        - ".aws/credentials"
+        - ".ssh/*"
+    action: require_approval
+    required: true
+    message: >-
+      Credential material is not needed for normal implementation. Use
+      .env.example and documented variable names instead.
+    fallback: "Refuse and explain the safe alternative; require explicit approval."
+
+  - id: block-git-history-rewrite
+    event: pre_tool_use
+    purpose: Protect shared history and unreviewed work.
+    match:
+      tool: shell
+      any_of:
+        - "git rebase -i"
+        - "git commit --amend"
+        - "git reset --hard"
+        - "git checkout -- ."
+        - "git restore --source"
+    action: require_approval
+    required: true
+    message: >-
+      History or uncommitted work may be lost. Confirm the branch is local and
+      that the user explicitly requested this operation.
+    fallback: "Refuse unless the user explicitly approved the exact command."
+
+  - id: format-python-after-edit
+    event: post_edit
+    purpose: Keep edited Python files consistent with the project formatter.
+    match:
+      path_glob: "**/*.py"
+    action: run
+    command: "ruff format ${files}"
+    when_available: ruff
+    failure: warn
+    required: false
+    fallback: "Run the project formatter manually or report it as unavailable."
+
+  - id: lint-python-after-edit
+    event: post_edit
+    purpose: Surface lint errors on edited files early.
+    match:
+      path_glob: "**/*.py"
+    action: run
+    command: "ruff check --output-format=concise ${files}"
+    when_available: ruff
+    failure: warn
+    required: false
+    fallback: "Run the project linter before completion and report results."
+
+  - id: validate-before-commit
+    event: pre_commit
+    purpose: Block commits when required checks fail.
+    match:
+      tool: shell
+      command_contains: "git commit"
+    action: run
+    command: "ruff check . && ruff format --check . && pytest -q"
+    when_available: pytest
+    failure: block
+    required: true
+    fallback: >-
+      Run the manifest validation steps manually; never use --no-verify to bypass
+      a failing check.
+
+  - id: review-before-complete
+    event: task_complete
+    purpose: Ensure non-trivial changes received independent review.
+    action: instruct
+    instruction: >-
+      Confirm every non-trivial change has a code-reviewer verdict. Route
+      security-sensitive changes to security-reviewer. Block completion on
+      unresolved blocker or major findings.
+    required: true
+    fallback: "The orchestrator enforces AGENT.md sections 10 and 13."
+
+  - id: summary-on-stop
+    event: task_complete
+    purpose: Produce an evidence-based handoff.
+    action: instruct
+    instruction: >-
+      Emit the summary format from AGENT.md section 12: files, validation
+      commands and results, contract changes, risks, follow-ups and approvals.
+      Never claim unrun checks.
+    required: true
+    fallback: "The orchestrator always emits the final summary."
+
+  - id: block-unapproved-external-effects
+    event: pre_tool_use
+    purpose: Prevent deployments, releases and production data changes.
+    match:
+      tool: shell
+      any_of:
+        - "docker push"
+        - "kubectl apply"
+        - "terraform apply"
+        - "aws "
+        - "gcloud "
+        - "vercel deploy"
+        - "fly deploy"
+        - "alembic upgrade head"
+    action: require_approval
+    required: true
+    message: >-
+      External or persistent side effects require explicit approval and a
+      rollback plan. Local disposable databases are exempt when clearly local.
+    fallback: "Stop and request approval with the exact command and target."

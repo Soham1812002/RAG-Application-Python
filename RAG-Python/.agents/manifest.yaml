@@ -1,0 +1,276 @@
+apiVersion: agent-framework/v1
+kind: Manifest
+metadata:
+  name: universal-ai-agent-framework
+  version: 1.0.0
+  description: >-
+    Vendor-independent AI development framework for a Python/FastAPI project.
+    Canonical agents, skills, workflows, policies and hooks live under
+    .agents/ and are exported to runtime-specific entrypoints on demand.
+  updated: "2026-11-02"
+
+project:
+  name: python-fastapi
+  status: active
+  stack:
+    language: python
+    python_version: "3.12"
+    framework: fastapi
+    api_style: rest-json
+    validation: pydantic-2
+    settings: pydantic-settings
+    database: postgresql
+    driver: psycopg-3
+    preferred_data_access: sqlalchemy-2-async
+    preferred_migrations: alembic
+    preferred_testing: pytest
+    test_database: sqlite-aiosqlite
+    preferred_http_client: httpx
+    preferred_tooling:
+      - ruff
+      - mypy
+      - uv
+  target_python: "3.12 (pinned through .python-version and requires-python)"
+  status_notes: >-
+    A FastAPI task CRUD service is scaffolded with uv, SQLAlchemy 2 async,
+    psycopg 3, Alembic, Pydantic v2 and a pytest suite. Verify commands before
+    claiming they pass. Commits, pushes, deployments and destructive migrations
+    still require explicit approval.
+  commands:
+    install: "uv sync"
+    run: "uv run uvicorn app.main:app --reload"
+    db_up: "docker compose up -d db"
+    db_down: "docker compose down"
+    lint: "uv run ruff check ."
+    format: "uv run ruff format ."
+    format_check: "uv run ruff format --check ."
+    typecheck: "uv run ty check"
+    test: "uv run pytest -q"
+    test_targeted: "uv run pytest -q <paths>"
+    coverage: "uv run pytest --cov=app --cov-report=term-missing -q"
+    migrate: "uv run alembic upgrade head"
+    migrate_down: "uv run alembic downgrade -1"
+    migration_check: "uv run alembic check"
+  command_fallbacks:
+    no_uv: "Use python -m <tool> inside the active virtualenv, or the project's documented runner."
+    no_tooling: "Report the missing command, skip the step, and never claim it passed."
+    no_tests: "Do not invent results. Write tests as part of the task when the change is non-trivial."
+
+paths:
+  orchestrator: AGENT.md
+  agents: .agents/agents
+  skills: .agents/skills
+  workflows: .agents/workflows
+  policies: .agents/policies
+  hooks: .agents/hooks
+  runtimes: .agents/runtimes
+  docs: .agents/README.md
+  tools: .agents/tools
+
+orchestrator:
+  runtime_entrypoints:
+    - AGENTS.md
+    - CLAUDE.md
+  invariants:
+    - "Read this manifest before selecting agents, skills or workflows."
+    - "Inspect the repository before editing anything."
+    - "Use the smallest workflow and agent set that satisfies the request."
+    - "Do not delegate work that a single agent can finish safely."
+    - "Never report a validation step as passed without command output."
+    - "Never commit, push, deploy or run destructive commands without explicit approval."
+  approval_required:
+    - destructive_shell_commands
+    - destructive_or_irreversible_migrations
+    - dependency_additions_or_upgrades
+    - breaking_api_contract_changes
+    - secret_or_credential_access
+    - commits_pushes_deployments
+    - external_paid_or_production_side_effects
+
+agents:
+  - id: planner
+    path: .agents/agents/planner/AGENT.md
+    description: Scope the request, analyze the repo, select the workflow, and produce a dependency-aware task graph. Read-only.
+    read_only: true
+    workflows: [feature-development, bug-fixing, refactoring]
+    skills: [feature-development, bug-fixing, refactoring]
+    handoffs: [architect, backend-developer, frontend-developer, database-engineer, tester, code-reviewer, security-reviewer]
+  - id: architect
+    path: .agents/agents/architect/AGENT.md
+    description: Define module boundaries, API contracts, data design and ADRs before implementation. Writes design docs only.
+    read_only: false
+    workflows: [feature-development, refactoring]
+    skills: [feature-development, refactoring]
+    handoffs: [backend-developer, frontend-developer, database-engineer, tester, planner]
+  - id: frontend-developer
+    path: .agents/agents/frontend-developer/AGENT.md
+    description: Implement server-rendered templates, HTMX/static UI, or SPA clients that consume the FastAPI contract.
+    read_only: false
+    workflows: [feature-development, bug-fixing, refactoring]
+    skills: [feature-development, bug-fixing, refactoring, testing]
+    handoffs: [backend-developer, tester, code-reviewer, architect]
+  - id: backend-developer
+    path: .agents/agents/backend-developer/AGENT.md
+    description: Implement FastAPI endpoints, Pydantic schemas, services, dependency injection and async-safe application logic.
+    read_only: false
+    workflows: [feature-development, bug-fixing, refactoring]
+    skills: [feature-development, bug-fixing, refactoring, testing]
+    handoffs: [database-engineer, tester, code-reviewer, security-reviewer, architect]
+  - id: database-engineer
+    path: .agents/agents/database-engineer/AGENT.md
+    description: Design SQLAlchemy models, constraints, indexes, transactions and reversible Alembic migrations.
+    read_only: false
+    workflows: [feature-development, bug-fixing, refactoring]
+    skills: [feature-development, bug-fixing, refactoring, testing]
+    handoffs: [backend-developer, tester, code-reviewer, security-reviewer]
+  - id: tester
+    path: .agents/agents/tester/AGENT.md
+    description: Design and run unit, integration, API and regression tests; map evidence to acceptance criteria.
+    read_only: false
+    workflows: [feature-development, bug-fixing, refactoring]
+    skills: [testing, feature-development, bug-fixing, refactoring]
+    handoffs: [planner, backend-developer, frontend-developer, database-engineer, code-reviewer]
+  - id: code-reviewer
+    path: .agents/agents/code-reviewer/AGENT.md
+    description: Independently review changes for correctness, readability, architecture, performance and policy compliance. Read-only.
+    read_only: true
+    workflows: [feature-development, bug-fixing, refactoring]
+    skills: [code-review]
+    handoffs: [planner, backend-developer, frontend-developer, database-engineer, tester]
+  - id: security-reviewer
+    path: .agents/agents/security-reviewer/AGENT.md
+    description: Threat-model and review auth, authorization, input handling, secrets, uploads, dependencies and data exposure. Read-only.
+    read_only: true
+    workflows: [feature-development, bug-fixing, refactoring]
+    skills: [code-review]
+    handoffs: [planner, architect, backend-developer, code-reviewer]
+
+skills:
+  - id: feature-development
+    path: .agents/skills/feature-development/SKILL.md
+    description: End-to-end procedure for delivering a new capability with contract-first implementation and verification.
+    used_by: [planner, architect, frontend-developer, backend-developer, database-engineer, tester]
+    workflows: [feature-development]
+  - id: bug-fixing
+    path: .agents/skills/bug-fixing/SKILL.md
+    description: Reproduce, isolate, fix and regression-test a defect without masking its cause.
+    used_by: [planner, frontend-developer, backend-developer, database-engineer, tester]
+    workflows: [bug-fixing]
+  - id: code-review
+    path: .agents/skills/code-review/SKILL.md
+    description: Evidence-based review procedure with severity levels, verdicts and actionable findings.
+    used_by: [code-reviewer, security-reviewer]
+    workflows: [feature-development, bug-fixing, refactoring]
+  - id: testing
+    path: .agents/skills/testing/SKILL.md
+    description: FastAPI test strategy, fixtures, database isolation, coverage and failure triage.
+    used_by: [tester, backend-developer, frontend-developer, database-engineer]
+    workflows: [feature-development, bug-fixing, refactoring]
+  - id: refactoring
+    path: .agents/skills/refactoring/SKILL.md
+    description: Behavior-preserving change in small, reversible steps guarded by characterization tests.
+    used_by: [planner, architect, frontend-developer, backend-developer, database-engineer, tester]
+    workflows: [refactoring]
+
+workflows:
+  - id: feature-development
+    path: .agents/workflows/feature-development.yaml
+    description: Add or extend behavior with contract-first design, implementation, testing and review.
+    trigger_intents: [add, implement, create, extend, expose, integrate]
+    required_agents: [planner, backend-developer, tester, code-reviewer]
+    optional_agents: [architect, frontend-developer, database-engineer, security-reviewer]
+    skills: [feature-development, testing, code-review]
+  - id: bug-fixing
+    path: .agents/workflows/bug-fixing.yaml
+    description: Diagnose and repair a reproducible or reported defect with regression coverage.
+    trigger_intents: [fix, bug, broken, failing, regression, error]
+    required_agents: [planner, tester, code-reviewer]
+    required_one_of: [backend-developer, frontend-developer, database-engineer]
+    optional_agents: [architect, security-reviewer]
+    skills: [bug-fixing, testing, code-review]
+  - id: refactoring
+    path: .agents/workflows/refactoring.yaml
+    description: Improve structure without changing observable behavior, using characterization tests and stepwise verification.
+    trigger_intents: [refactor, cleanup, restructure, extract, rename, simplify]
+    required_agents: [planner, architect, tester, code-reviewer]
+    required_one_of: [backend-developer, frontend-developer, database-engineer]
+    optional_agents: [security-reviewer]
+    skills: [refactoring, testing, code-review]
+
+policies:
+  - id: coding-standards
+    path: .agents/policies/coding-standards.md
+    summary: Python/FastAPI layout, style, typing, API, async and dependency rules.
+    applies_to: all
+  - id: security
+    path: .agents/policies/security.md
+    summary: Secure defaults, secrets, authn/authz, input handling and approval gates.
+    applies_to: all
+  - id: git-conventions
+    path: .agents/policies/git-conventions.md
+    summary: Branch, commit, PR, review and merge rules, including agent commit limits.
+    applies_to: all
+  - id: error-handling
+    path: .agents/policies/error-handling.md
+    summary: Exception taxonomy, HTTP mapping, problem responses, logging and retries.
+    applies_to: all
+  - id: testing
+    path: .agents/policies/testing.md
+    summary: Test pyramid, fixtures, database isolation, coverage and flake policy.
+    applies_to: all
+  - id: documentation
+    path: .agents/policies/documentation.md
+    summary: README, OpenAPI, docstrings, ADRs, changelog and handoff summaries.
+    applies_to: all
+
+hooks:
+  path: .agents/hooks/hooks.yaml
+  documentation: .agents/hooks/README.md
+  fallback: "When a runtime has no hook support, the orchestrator executes the hook checklist manually."
+
+runtimes:
+  - id: claude
+    path: .agents/runtimes/claude.yaml
+    entrypoint: CLAUDE.md
+    native_agents: .claude/agents
+    native_skills: .claude/skills
+    status: supported
+  - id: codex
+    path: .agents/runtimes/codex.yaml
+    entrypoint: AGENTS.md
+    native_agents: null
+    native_skills: null
+    status: partial
+  - id: opencode
+    path: .agents/runtimes/opencode.yaml
+    entrypoint: AGENTS.md
+    native_agents: .opencode/agents
+    native_skills: .agents/skills
+    status: supported
+  - id: antigravity
+    path: .agents/runtimes/antigravity.yaml
+    entrypoint: AGENTS.md
+    native_agents: null
+    native_skills: null
+    status: unverified
+
+conventions:
+  id_pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+  path_references: "Repository-root relative"
+  canonical_language: en
+  allow_placeholder_content: false
+  one_writer_per_file: true
+  subagents_may_not_delegate: true
+
+validation:
+  script: .agents/tools/validate.py
+  export_script: .agents/tools/export.py
+  checks:
+    - required_paths_exist
+    - yaml_parses
+    - agent_sections_present
+    - skill_sections_present
+    - workflow_references_resolve
+    - workflow_dag_is_acyclic
+    - markdown_path_references_exist
+  last_validated: "2026-11-02"

@@ -1,0 +1,84 @@
+apiVersion: agent-framework/v1
+kind: Runtime
+id: claude
+name: Claude Code
+version_tested: "capability model as documented at framework creation; verify against your installed version"
+confidence: high
+
+adapter:
+  mode: generated
+  entrypoint: CLAUDE.md
+  generate_command: "python3 .agents/tools/export.py --runtime claude"
+  generated_files:
+    - path: CLAUDE.md
+      source: .agents/manifest.yaml
+      transform: entrypoint
+    - path: .claude/agents/<agent-id>.md
+      source: .agents/agents/<agent-id>/AGENT.md
+      transform: claude-subagent
+    - path: .claude/skills/<skill-id>
+      source: .agents/skills/<skill-id>
+      transform: symlink
+  canonical_source: .agents/
+  do_not_hand_edit: true
+
+capabilities:
+  project_instructions:
+    supported: true
+    path: CLAUDE.md
+    notes: "Loaded automatically at session start. Keep it a pointer to AGENT.md."
+  subagents:
+    supported: true
+    path: .claude/agents/
+    format: "Markdown with YAML frontmatter (name, description, optional tools/model)"
+    notes: "Generated files copy the canonical body; read-only agents omit Edit/Write tools."
+  skills:
+    supported: true
+    path: .claude/skills/
+    format: "SKILL.md with name and description frontmatter"
+    notes: "Symlinked to .agents/skills by default; copies are used if symlinks are unavailable."
+  hooks:
+    supported: partial
+    mechanism: ".claude/settings.json"
+    events: [SessionStart, PreToolUse, PostToolUse, Stop]
+    notes: >-
+      Native hooks exist, but this framework does not generate settings.json
+      because it changes command execution and permissions. Install hook
+      intents manually after review.
+  workflows:
+    supported: false
+    fallback: "The orchestrator executes .agents/workflows/*.yaml as a DAG manually."
+  slash_commands:
+    supported: true
+    notes: "Optional; not required by this framework."
+  permissions:
+    supported: true
+    mechanism: "tools allow-list per subagent and runtime permission settings"
+    notes: "Generated read-only reviewers exclude Edit/Write."
+
+hook_mapping:
+  session_start: SessionStart
+  pre_tool_use: PreToolUse
+  post_edit: PostToolUse
+  pre_commit: "no native event; use a git pre-commit hook or CI"
+  task_complete: Stop
+
+fallbacks:
+  - feature: hooks
+    fallback: "Run the hooks/README.md fallback checklist; optionally add reviewed settings.json hooks."
+  - feature: workflows
+    fallback: "Follow workflow YAML stages, dependencies and gates in the primary session."
+  - feature: skills_on_windows
+    fallback: "The exporter copies skill directories when symlink creation fails."
+
+limitations:
+  - "Subagents start with fresh context and do not inherit the full conversation; briefs must be self-contained."
+  - "No native workflow DAG or cross-agent dependency scheduler."
+  - "Hook configuration is user-level and can affect other projects; never generate or overwrite it automatically."
+  - "Tool names in generated frontmatter must match the installed version's tool set."
+
+verification:
+  - "Read the generated CLAUDE.md and confirm it points to AGENT.md and the manifest."
+  - "Confirm .claude/agents/<id>.md files appear and descriptions are visible to the agent picker."
+  - "Confirm .claude/skills/<id>/SKILL.md resolves through the symlink."
+  - "Run a trivial subagent invocation before relying on delegation."

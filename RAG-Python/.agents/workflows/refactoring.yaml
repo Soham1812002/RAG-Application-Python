@@ -1,0 +1,384 @@
+apiVersion: agent-framework/v1
+kind: Workflow
+id: refactoring
+name: Refactoring
+version: 1.0.0
+description: >-
+  Improve internal structure without changing observable behavior, using
+  characterization tests, small reversible steps and contract-preservation checks.
+
+trigger:
+  intents:
+    - refactor
+    - restructure
+    - extract
+    - rename
+    - simplify
+    - deduplicate
+    - reorganize
+  keywords:
+    - cleanup
+    - tech debt
+    - maintainability
+    - readability
+    - split
+    - move
+    - no behavior change
+  examples:
+    - "Extract task authorization into a reusable dependency"
+    - "Split the 900-line router into domain modules"
+    - "Remove duplicate pagination logic without changing responses"
+  exclude_when:
+    - "Any observable behavior must change (use feature-development or bug-fixing)."
+    - "The main goal is a dependency upgrade or framework migration."
+    - "Public contracts, stored data representation or error semantics will change."
+  auto_select: true
+  priority: 90
+
+scope:
+  small: "One module or test suite, no call-site contract change, < 150 changed lines."
+  medium: "Multiple modules or layers with unchanged contracts."
+  large: "Cross-cutting restructure, module boundary changes, or > 400 changed lines."
+
+inputs:
+  required:
+    - structural_goal
+  optional:
+    - target_design
+    - performance_constraints
+    - deferred_scope
+  discovery:
+    - "current module layout and dependency direction"
+    - "existing tests and coverage for affected code"
+    - "all call sites and public imports"
+    - "contract definitions and serialized names"
+    - "performance-sensitive paths"
+
+agents:
+  required:
+    - planner
+    - architect
+    - tester
+    - code-reviewer
+  required_one_of:
+    - backend-developer
+    - frontend-developer
+    - database-engineer
+  optional:
+    - security-reviewer
+  conditional:
+    - agent: frontend-developer
+      when: "Templates, static assets or client modules are being restructured."
+    - agent: database-engineer
+      when: "Queries, repositories, models or migration-adjacent code are being reorganized without schema change."
+    - agent: security-reviewer
+      when: "Auth, authorization, secrets, input handling or tenant logic is moved or rewritten."
+  skip_rules:
+    - "Do not involve database-engineer unless persistence code is in scope."
+    - "Do not involve frontend-developer for a backend-only restructure."
+    - "Do not involve security-reviewer for a mechanical move with no trust-boundary change."
+
+execution:
+  strategy: dag
+  stage_order:
+    - intake
+    - baseline
+    - design
+    - refactor
+    - verify
+    - review
+    - security-review
+    - fix-loop
+    - finalize
+  stages:
+    - id: intake
+      agent: planner
+      depends_on: []
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: define-invariant
+          agent: planner
+          depends_on: []
+          outputs: [behavior_invariant, non_goals, scope]
+          done_when:
+            - "Observable behavior that must not change is listed explicitly."
+        - id: refactor-plan
+          agent: planner
+          depends_on: [define-invariant]
+          outputs: [owner_agent, agent_set, validation_plan]
+          done_when:
+            - "The owner and required characterization coverage are identified."
+      gate: refactor-plan-approval
+
+    - id: baseline
+      agent: tester
+      depends_on: [intake]
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: baseline-tests
+          agent: tester
+          depends_on: [refactor-plan]
+          outputs: [baseline_results, coverage_snapshot]
+          done_when:
+            - "Affected tests pass before editing and coverage gaps are known."
+        - id: add-characterization
+          agent: tester
+          depends_on: [baseline-tests]
+          outputs: [characterization_tests]
+          done_when:
+            - "Previously untested behavior that must be preserved is locked by tests."
+
+    - id: design
+      agent: architect
+      depends_on: [baseline]
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: target-structure
+          agent: architect
+          depends_on: [add-characterization]
+          outputs: [target_design, dependency_direction, migration_steps]
+          done_when:
+            - "The target is the smallest improvement that solves the stated problem."
+        - id: step-sequence
+          agent: architect
+          depends_on: [target-structure]
+          outputs: [ordered_steps, rollback_points, contract_checklist]
+          done_when:
+            - "Every step is independently testable and reversible."
+        - id: refactor-adr
+          agent: architect
+          depends_on: [target-structure]
+          outputs: [adr]
+          done_when:
+            - "Durable boundary decisions are recorded."
+          optional: true
+      gate: refactor-design-approval
+
+    - id: refactor
+      agent: owning-agent
+      depends_on: [design]
+      parallel_with: []
+      optional: false
+      repeatable: true
+      repeat_over: "step-sequence"
+      tasks:
+        - id: prepare-step
+          agent: owning-agent
+          depends_on: [step-sequence]
+          outputs: [step_scope, files_owned]
+          done_when:
+            - "One step and its write set are isolated; dependencies are unchanged."
+        - id: apply-step
+          agent: owning-agent
+          depends_on: [prepare-step]
+          outputs: [structural_change, updated_references]
+          done_when:
+            - "The step is mechanical and does not alter observable behavior."
+        - id: step-tests
+          agent: tester
+          depends_on: [apply-step]
+          outputs: [step_test_result]
+          done_when:
+            - "Targeted tests pass before the next step begins."
+
+    - id: verify
+      agent: tester
+      depends_on: [refactor]
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: full-verification
+          agent: tester
+          depends_on: [step-tests]
+          outputs: [full_suite_results, coverage_comparison]
+          done_when:
+            - "Full suite passes and coverage does not decrease materially."
+        - id: contract-preservation
+          agent: tester
+          depends_on: [full-verification]
+          outputs: [contract_diff, behavior_evidence]
+          done_when:
+            - "Routes, schemas, errors, config and persisted representation are unchanged."
+        - id: performance-check
+          agent: tester
+          depends_on: [full-verification]
+          outputs: [performance_evidence]
+          done_when:
+            - "Hot paths show no material regression (query count or benchmark)."
+          optional: true
+
+    - id: review
+      agent: code-reviewer
+      depends_on: [verify]
+      parallel_with: [security-review]
+      optional: false
+      tasks:
+        - id: review-refactor
+          agent: code-reviewer
+          depends_on: [contract-preservation]
+          outputs: [review_report, verdict]
+          done_when:
+            - "Behavior preservation, scope and hidden consumers are verified."
+
+    - id: security-review
+      agent: security-reviewer
+      depends_on: [verify]
+      parallel_with: [review]
+      optional: true
+      when: "Trust-boundary code was moved or rewritten."
+      tasks:
+        - id: security-preservation
+          agent: security-reviewer
+          depends_on: [contract-preservation]
+          outputs: [security_verdict]
+          done_when:
+            - "Authorization, validation and secret handling are confirmed unchanged."
+
+    - id: fix-loop
+      agent: orchestrator
+      depends_on: [review, security-review]
+      parallel_with: []
+      optional: true
+      when: "A reviewer reports blocker or major findings."
+      tasks:
+        - id: resolve-refactor-findings
+          agent: owning-agent
+          depends_on: [review-refactor]
+          outputs: [code_fixes]
+          done_when:
+            - "Blockers are fixed without expanding the refactor scope."
+
+    - id: finalize
+      agent: orchestrator
+      depends_on: [fix-loop, review]
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: refactor-summary
+          agent: orchestrator
+          depends_on: [resolve-refactor-findings]
+          outputs: [structure_change_summary, preserved_behavior, deferred_items]
+          done_when:
+            - "The summary states what changed, what did not, and the evidence."
+
+  parallel_groups:
+    - id: independent-modules
+      members: [refactor]
+      condition: "Multiple steps touch disjoint modules with no shared imports or contracts."
+      merge_order: []
+      rule: "Never run dependent steps concurrently; each step must leave the tree green."
+    - id: read-only-reviews
+      members: [review, security-review]
+      condition: "Both reviewers are available and trust-boundary code moved."
+      merge_order: []
+      rule: "Reviewers are read-only and may run concurrently."
+
+validation:
+  steps:
+    - id: baseline-tests
+      command: "uv run pytest -q <affected paths>"
+      required: true
+      when: "Tests exist for the affected area."
+      on_failure: stop
+      fallback: "Add characterization tests before refactoring."
+    - id: step-tests
+      command: "uv run pytest -q <affected paths>"
+      required: true
+      when: "After each refactor step."
+      on_failure: revert_step
+      fallback: "None; do not proceed with a failing step."
+    - id: full-tests
+      command: "uv run pytest -q"
+      required: true
+      when: "A test suite exists."
+      on_failure: return_to_fix
+      fallback: "Report no suite; do not claim validation."
+    - id: lint
+      command: "uv run ruff check ."
+      required: true
+      when: "ruff is configured."
+      on_failure: return_to_fix
+      fallback: "Report the missing linter and skip."
+    - id: typecheck
+      command: "uv run mypy app"
+      required: false
+      when: "mypy or pyright is configured."
+      on_failure: return_to_fix
+      fallback: "Report as skipped with residual risk."
+    - id: contract-check
+      command: "uv run pytest -q <contract tests>"
+      required: true
+      when: "Public routes or schemas were touched."
+      on_failure: stop
+      fallback: "Diff OpenAPI before/after and report; any contract change is out of scope."
+    - id: performance-smoke
+      command: "run the project's benchmark or query-count check"
+      required: false
+      when: "A performance-sensitive path changed."
+      on_failure: return_to_fix
+      fallback: "Document the manual reasoning and residual risk."
+
+approvals:
+  gates:
+    - id: refactor-plan-approval
+      stage: intake
+      blocking: true
+      required_when: "Scope is large or the restructure changes module boundaries."
+      fallback: "Present scope, steps and risk; wait."
+    - id: refactor-design-approval
+      stage: design
+      blocking: true
+      required_when: "Scope is large or a public import/module boundary moves."
+      fallback: "Present target design and rollback points; wait."
+    - id: contract-change
+      stage: design
+      blocking: true
+      required_when: "Any observable contract change is discovered."
+      fallback: "Stop; reclassify as feature-development or bug-fixing and require approval."
+    - id: merge-approval
+      stage: finalize
+      blocking: true
+      required_when: "Always before commit, push, merge or deploy."
+      fallback: "Stop at a clean working tree; summarize and wait."
+
+outputs:
+  artifacts:
+    - structure_change_summary
+    - preserved_behavior_list
+    - characterization_tests
+    - validation_evidence
+    - review_verdict
+    - deferred_items
+  summary_sections:
+    - Summary
+    - Structure changed
+    - Behavior preserved
+    - Validation
+    - Risks and follow-ups
+    - Approvals
+
+stop_conditions:
+  - "A step requires an observable behavior, contract or schema change."
+  - "A step cannot be verified because coverage is insufficient."
+  - "Reviewers find hidden consumers of a moved or renamed symbol."
+  - "The refactor expands into a rewrite beyond the approved scope."
+  - "Performance regresses materially on a hot path."
+
+references:
+  skills:
+    - refactoring
+    - testing
+    - code-review
+  policies:
+    - coding-standards
+    - security
+    - git-conventions
+    - error-handling
+    - testing
+    - documentation
+  docs:
+    - .agents/README.md
+    - AGENT.md

@@ -1,0 +1,72 @@
+# Python (RAG-Python)
+RAG-Python/__pycache__/
+RAG-Python/**/*.py[cod]
+RAG-Python/*.egg-info/
+RAG-Python/**/*.egg-info/
+RAG-Python/.venv/
+RAG-Python/venv/
+RAG-Python/.python-version
+
+# Python tool caches
+RAG-Python/.pytest_cache/
+RAG-Python/.ruff_cache/
+RAG-Python/.mypy_cache/
+RAG-Python/.pyright/
+RAG-Python/htmlcov/
+RAG-Python/.coverage
+RAG-Python/.coverage.*
+
+# Environment and secrets
+RAG-Python/.env
+RAG-Python/.env.*
+!RAG-Python/.env.example
+RAG-Python/*.pem
+RAG-Python/**/*.pem
+RAG-Python/*.key
+RAG-Python/**/*.key
+RAG-UI/.env
+RAG-UI/.env.*
+!RAG-UI/.env.example
+
+# Local databases and runtime artifacts
+RAG-Python/*.db
+RAG-Python/**/*.db
+RAG-Python/*.sqlite3
+RAG-Python/**/*.sqlite3
+RAG-Python/*.log
+RAG-Python/**/*.log
+RAG-Python/dist/
+RAG-Python/build/
+RAG-UI/logs/
+RAG-UI/*.log
+RAG-UI/**/*.log
+
+# Evaluation run artifacts (baselines and datasets are tracked)
+RAG-Python/evals/results/
+
+# UI dependencies and build output
+RAG-Python/node_modules/
+RAG-UI/node_modules/
+RAG-UI/dist/
+RAG-UI/dist-ssr/
+RAG-UI/*.local
+RAG-UI/**/*.local
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+RAG-Python/.vscode/
+RAG-UI/.vscode/*
+!RAG-UI/.vscode/extensions.json
+RAG-UI/.idea/
+RAG-UI/*.suo
+RAG-UI/*.ntvs*
+RAG-UI/*.njsproj
+RAG-UI/*.sln
+RAG-UI/*.sw?
+
+# Agent tooling caches (canonical adapters are intentionally tracked)
+RAG-Python/.agents/.cache/
+RAG-Python/.claude/*
+RAG-Python/.opencode/*

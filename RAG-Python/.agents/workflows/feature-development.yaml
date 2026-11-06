@@ -1,0 +1,464 @@
+apiVersion: agent-framework/v1
+kind: Workflow
+id: feature-development
+name: Feature Development
+version: 1.0.0
+description: >-
+  Deliver a new or extended capability with contract-first design, dependency-aware
+  implementation, independent testing, code review and security review for
+  sensitive surfaces.
+
+trigger:
+  intents:
+    - add
+    - implement
+    - create
+    - extend
+    - expose
+    - integrate
+    - support
+  keywords:
+    - endpoint
+    - route
+    - feature
+    - field
+    - workflow
+    - integration
+    - page
+    - component
+  examples:
+    - "Add a /tasks endpoint with pagination and filtering"
+    - "Let users upload an avatar and return a public URL"
+    - "Expose invoice totals in the account summary"
+  exclude_when:
+    - "Existing intended behavior is broken (use bug-fixing)."
+    - "Only names/structure change and behavior must stay identical (use refactoring)."
+    - "The request is a question or read-only inspection (answer directly)."
+  auto_select: true
+  priority: 100
+
+scope:
+  small: "One or two files, one layer, no contract/data/security change, < 100 changed lines."
+  medium: "Multiple files or layers, additive contract change, no destructive migration."
+  large: "New module, breaking/incompatible contract, schema migration, auth changes, > 300 changed lines."
+
+inputs:
+  required:
+    - user_request
+  optional:
+    - acceptance_criteria
+    - constraints
+    - design_reference
+  discovery:
+    - "git status --short and recent history when a repository exists"
+    - "dependency manifest and requires-python"
+    - "app layout, routers, schemas, services, models, tests"
+    - "alembic configuration and migration history"
+    - "available lint, typecheck and test commands"
+
+agents:
+  required:
+    - planner
+    - backend-developer
+    - tester
+    - code-reviewer
+  optional:
+    - architect
+    - frontend-developer
+    - database-engineer
+    - security-reviewer
+  conditional:
+    - agent: architect
+      when: "Scope is medium or large, or the public contract/module boundary changes."
+    - agent: database-engineer
+      when: "Models, constraints, indexes, queries with performance risk, or migrations change."
+    - agent: frontend-developer
+      when: "Templates, static assets, HTMX partials or an SPA client are in scope."
+    - agent: security-reviewer
+      when: "Authentication, authorization, tenant isolation, secrets, uploads, payments, external URLs or untrusted output are touched."
+  skip_rules:
+    - "Skip architect for a small additive change that follows an existing pattern."
+    - "Skip database-engineer when no persistence, query or migration changes."
+    - "Skip frontend-developer when no UI or client code changes."
+    - "Skip security-reviewer for a purely cosmetic change with no trust boundary."
+
+execution:
+  strategy: dag
+  stage_order:
+    - intake
+    - design
+    - data
+    - implementation-backend
+    - implementation-frontend
+    - verification
+    - review
+    - security-review
+    - fix
+    - finalize
+  stages:
+    - id: intake
+      agent: planner
+      depends_on: []
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: inspect-project
+          agent: planner
+          depends_on: []
+          outputs: [project_brief, available_commands]
+          done_when:
+            - "Stack, entry points, test layout and validation commands are recorded."
+        - id: define-acceptance
+          agent: planner
+          depends_on: [inspect-project]
+          outputs: [acceptance_criteria, non_goals, assumptions]
+          done_when:
+            - "Every criterion is observable and testable."
+        - id: select-agents
+          agent: planner
+          depends_on: [define-acceptance]
+          outputs: [agent_set, skill_set, skipped_with_reasons]
+          done_when:
+            - "Each selected agent maps to a task; each skipped agent has a reason."
+        - id: write-plan
+          agent: planner
+          depends_on: [select-agents]
+          outputs: [task_graph, validation_plan, risk_list, approval_list]
+          done_when:
+            - "Dependencies are acyclic and parallel groups own disjoint files."
+      gate: plan-approval
+
+    - id: design
+      agent: architect
+      depends_on: [intake]
+      parallel_with: []
+      optional: true
+      when: "Scope is medium or large, or a public contract or module boundary changes."
+      tasks:
+        - id: design-solution
+          agent: architect
+          depends_on: [write-plan]
+          outputs: [design_brief, alternatives, module_boundaries]
+          done_when:
+            - "The smallest viable design is chosen and trade-offs are recorded."
+        - id: freeze-contract
+          agent: architect
+          depends_on: [design-solution]
+          outputs: [api_contract, data_requirements, error_contract]
+          done_when:
+            - "Consumers can implement without further design clarification."
+        - id: write-adr
+          agent: architect
+          depends_on: [design-solution]
+          outputs: [adr]
+          done_when:
+            - "Durable decisions are recorded with context and consequences."
+          optional: true
+      gate: design-approval
+
+    - id: data
+      agent: database-engineer
+      depends_on: [design]
+      parallel_with: [implementation-frontend]
+      optional: true
+      when: "Persistence, schema, index or migration changes are required."
+      tasks:
+        - id: design-schema
+          agent: database-engineer
+          depends_on: [freeze-contract]
+          outputs: [models, constraints, indexes, query_plan]
+          done_when:
+            - "Constraints enforce documented invariants and indexes serve named queries."
+        - id: write-migration
+          agent: database-engineer
+          depends_on: [design-schema]
+          outputs: [migration, backfill_plan, rollback_notes]
+          done_when:
+            - "Migration has upgrade and downgrade paths on a disposable database."
+        - id: verify-migration
+          agent: database-engineer
+          depends_on: [write-migration]
+          outputs: [migration_validation]
+          done_when:
+            - "Upgrade, downgrade and re-upgrade succeed locally."
+      gate: destructive-migration
+
+    - id: implementation-backend
+      agent: backend-developer
+      depends_on: [design, data]
+      parallel_with: [implementation-frontend]
+      optional: false
+      tasks:
+        - id: implement-schemas
+          agent: backend-developer
+          depends_on: [freeze-contract]
+          outputs: [pydantic_schemas]
+          done_when:
+            - "Request and response models match the frozen contract."
+        - id: implement-service
+          agent: backend-developer
+          depends_on: [implement-schemas]
+          outputs: [service_logic, authorization_checks]
+          done_when:
+            - "Business invariants and object-level authorization are enforced."
+        - id: implement-endpoints
+          agent: backend-developer
+          depends_on: [implement-service]
+          outputs: [routes, error_mapping, openapi_metadata]
+          done_when:
+            - "Routes, status codes and error shapes match the contract."
+        - id: register-router
+          agent: backend-developer
+          depends_on: [implement-endpoints]
+          outputs: [app_wiring]
+          done_when:
+            - "The route is reachable from the application entry point."
+
+    - id: implementation-frontend
+      agent: frontend-developer
+      depends_on: [design]
+      parallel_with: [data, implementation-backend]
+      optional: true
+      when: "Templates, static assets, HTMX partials or an SPA client are in scope."
+      tasks:
+        - id: implement-ui
+          agent: frontend-developer
+          depends_on: [freeze-contract]
+          outputs: [templates, styles, client_code]
+          done_when:
+            - "Loading, empty, error, unauthorized and success states exist."
+        - id: integrate-api
+          agent: frontend-developer
+          depends_on: [implement-ui]
+          outputs: [api_integration, accessibility_checks]
+          done_when:
+            - "The frozen contract is consumed without client-side contract drift."
+
+    - id: verification
+      agent: tester
+      depends_on: [implementation-backend, implementation-frontend, data]
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: map-criteria
+          agent: tester
+          depends_on: [write-plan]
+          outputs: [test_matrix]
+          done_when:
+            - "Every acceptance criterion maps to a test or a documented manual check."
+        - id: write-tests
+          agent: tester
+          depends_on: [map-criteria, implement-endpoints]
+          outputs: [tests]
+          done_when:
+            - "Success, validation, auth and boundary cases are covered."
+        - id: run-targeted
+          agent: tester
+          depends_on: [write-tests]
+          outputs: [targeted_results]
+          done_when:
+            - "Changed-module tests pass and failures are triaged."
+        - id: run-full
+          agent: tester
+          depends_on: [run-targeted]
+          outputs: [full_suite_results, coverage_delta]
+          done_when:
+            - "Full suite passes or baseline failures are explicitly identified."
+
+    - id: review
+      agent: code-reviewer
+      depends_on: [verification]
+      parallel_with: [security-review]
+      optional: false
+      tasks:
+        - id: review-code
+          agent: code-reviewer
+          depends_on: [run-full]
+          outputs: [review_report, verdict]
+          done_when:
+            - "All changed files reviewed across five axes; verdict issued."
+
+    - id: security-review
+      agent: security-reviewer
+      depends_on: [verification]
+      parallel_with: [review]
+      optional: true
+      when: "Auth, authorization, tenant isolation, secrets, uploads, payments, external URLs or untrusted output are touched."
+      tasks:
+        - id: threat-model
+          agent: security-reviewer
+          depends_on: [run-full]
+          outputs: [threat_model, security_findings, security_verdict]
+          done_when:
+            - "Entry points, trust boundaries and abuse cases are reviewed."
+
+    - id: fix
+      agent: orchestrator
+      depends_on: [review, security-review]
+      parallel_with: []
+      optional: true
+      when: "A reviewer reports blocker or major findings."
+      tasks:
+        - id: resolve-findings
+          agent: owning-agent
+          depends_on: [review-code, threat-model]
+          outputs: [code_fixes, test_updates]
+          done_when:
+            - "Each blocker/major is fixed or explicitly accepted by the user."
+        - id: revalidate
+          agent: tester
+          depends_on: [resolve-findings]
+          outputs: [revalidation_results]
+          done_when:
+            - "Affected checks and the full suite pass after fixes."
+
+    - id: finalize
+      agent: orchestrator
+      depends_on: [fix, review]
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: update-docs
+          agent: owning-agent
+          depends_on: [revalidate]
+          outputs: [openapi_updates, readme_updates, env_example, changelog]
+          done_when:
+            - "Behavior, configuration and contract changes are documented."
+          optional: true
+        - id: final-summary
+          agent: orchestrator
+          depends_on: [update-docs]
+          outputs: [implementation_summary, residual_risks, follow_ups]
+          done_when:
+            - "Files, commands, evidence, risks and approvals are reported."
+      gate: merge-approval
+
+  parallel_groups:
+    - id: implementation
+      members: [data, implementation-backend, implementation-frontend]
+      condition: "Contract is frozen and write sets are disjoint."
+      merge_order: [data, implementation-backend, implementation-frontend]
+      rule: "Migrations and shared schemas are serialized; only disjoint files run concurrently."
+    - id: read-only-reviews
+      members: [review, security-review]
+      condition: "Security-sensitive change and both reviewers are available."
+      merge_order: []
+      rule: "Reviewers are read-only and may run concurrently."
+
+validation:
+  steps:
+    - id: lint
+      command: "uv run ruff check ."
+      required: true
+      when: "ruff is configured; otherwise use the project linter."
+      on_failure: return_to_fix
+      fallback: "Report the missing linter and skip; never claim a pass."
+    - id: format
+      command: "uv run ruff format --check ."
+      required: true
+      when: "ruff is configured."
+      on_failure: return_to_fix
+      fallback: "Run the project formatter check if present."
+    - id: typecheck
+      command: "uv run mypy app"
+      required: false
+      when: "mypy or pyright is configured."
+      on_failure: return_to_fix
+      fallback: "Report as skipped with residual risk."
+    - id: targeted-tests
+      command: "uv run pytest -q <changed test paths>"
+      required: true
+      when: "Tests exist for the changed area."
+      on_failure: return_to_fix
+      fallback: "Write the missing tests as part of the task."
+    - id: full-tests
+      command: "uv run pytest -q"
+      required: true
+      when: "A test suite exists."
+      on_failure: return_to_fix
+      fallback: "Report no suite; do not claim validation."
+    - id: migration-roundtrip
+      command: "uv run alembic upgrade head && uv run alembic downgrade -1 && uv run alembic upgrade head"
+      required: true
+      when: "A migration was added or changed."
+      on_failure: return_to_fix
+      fallback: "Run only on a disposable/local database; report if unavailable."
+    - id: contract-check
+      command: "uv run pytest -q <contract tests>"
+      required: false
+      when: "An API contract changed."
+      on_failure: return_to_fix
+      fallback: "Diff the OpenAPI schema manually and report the change."
+    - id: docs-presence
+      command: "manual review of README, OpenAPI descriptions and .env.example"
+      required: true
+      when: "Behavior, configuration or contract changed."
+      on_failure: return_to_fix
+      fallback: "none"
+
+approvals:
+  gates:
+    - id: plan-approval
+      stage: intake
+      blocking: true
+      required_when: "Scope is large, or the change touches auth, data, payments or a public contract."
+      fallback: "Present the plan and wait for explicit approval."
+    - id: design-approval
+      stage: design
+      blocking: true
+      required_when: "Scope is large or the public contract changes incompatibly."
+      fallback: "Present options and wait for a decision."
+    - id: destructive-migration
+      stage: data
+      blocking: true
+      required_when: "Any drop, truncate, type change, non-null backfill or irreversible downgrade."
+      fallback: "Stop; require a backup and explicit approval."
+    - id: dependency-addition
+      stage: implementation-backend
+      blocking: true
+      required_when: "A new package, version bump or lockfile change is proposed."
+      fallback: "Propose the dependency, reason and alternative; wait."
+    - id: merge-approval
+      stage: finalize
+      blocking: true
+      required_when: "Always before commit, push, merge or deploy."
+      fallback: "Stop at a clean working tree; summarize and wait."
+
+outputs:
+  artifacts:
+    - implementation_summary
+    - changed_file_list
+    - validation_evidence
+    - review_verdict
+    - contract_diff
+    - residual_risks
+  summary_sections:
+    - Summary
+    - Files
+    - Validation
+    - Behavior / contract changes
+    - Risks and follow-ups
+    - Approvals
+
+stop_conditions:
+  - "Acceptance criteria conflict or need a product decision."
+  - "A dependency addition or breaking contract change is unavoidable without approval."
+  - "Validation fails three times for unrelated or environmental reasons."
+  - "A destructive migration or production data change is required."
+  - "Concurrent edits make file ownership unsafe."
+
+references:
+  skills:
+    - feature-development
+    - testing
+    - code-review
+  policies:
+    - coding-standards
+    - security
+    - git-conventions
+    - error-handling
+    - testing
+    - documentation
+  docs:
+    - .agents/README.md
+    - AGENT.md

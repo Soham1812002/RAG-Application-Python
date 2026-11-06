@@ -1,0 +1,395 @@
+apiVersion: agent-framework/v1
+kind: Workflow
+id: bug-fixing
+name: Bug Fixing
+version: 1.0.0
+description: >-
+  Reproduce a defect, prove its root cause with a failing test, apply the smallest
+  correct fix, add regression coverage and review the result.
+
+trigger:
+  intents:
+    - fix
+    - repair
+    - debug
+    - resolve
+    - investigate
+  keywords:
+    - bug
+    - broken
+    - failing
+    - failure
+    - regression
+    - error
+    - exception
+    - traceback
+    - 500
+    - flaky
+  examples:
+    - "POST /tasks returns 500 when the description is empty"
+    - "Users can see another tenant's invoices"
+    - "The login test started failing after the last dependency update"
+  exclude_when:
+    - "The requested behavior never existed (use feature-development)."
+    - "Only structure changes and behavior must stay identical (use refactoring)."
+    - "The failure is caused by missing local tooling or environment setup; diagnose and report without a code change."
+  auto_select: true
+  priority: 120
+
+scope:
+  small: "Single layer, obvious local cause, no data corruption or security impact."
+  medium: "Multiple files or layers, unclear cause, or intermittent behavior."
+  large: "Data corruption, security exposure, cross-service failure, or a defect requiring a contract/migration change."
+
+inputs:
+  required:
+    - failure_report
+  optional:
+    - reproduction_steps
+    - logs
+    - expected_behavior
+    - affected_version
+  discovery:
+    - "exact request/input, environment and timestamp"
+    - "full error output and correlation id"
+    - "recent git history, dependency changes and migrations"
+    - "existing tests around the failing path"
+
+agents:
+  required:
+    - planner
+    - tester
+    - code-reviewer
+  required_one_of:
+    - backend-developer
+    - frontend-developer
+    - database-engineer
+  optional:
+    - architect
+    - security-reviewer
+  conditional:
+    - agent: database-engineer
+      when: "The cause or fix involves schema, constraints, queries, transactions or migrations."
+    - agent: frontend-developer
+      when: "The defect is in templates, client code or browser behavior."
+    - agent: security-reviewer
+      when: "The defect exposes data, bypasses authorization, or involves secrets, uploads or injection."
+    - agent: architect
+      when: "The root cause is architectural or the minimal fix requires a contract change."
+  skip_rules:
+    - "Do not involve frontend-developer for a server-only defect."
+    - "Do not involve database-engineer when no query, model or transaction is implicated."
+    - "Do not involve architect for a localized cause with a contained fix."
+
+execution:
+  strategy: dag
+  stage_order:
+    - triage
+    - reproduce
+    - diagnose
+    - fix
+    - data-remediation
+    - verify
+    - review
+    - security-review
+    - fix-loop
+    - finalize
+  stages:
+    - id: triage
+      agent: planner
+      depends_on: []
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: inspect-failure
+          agent: planner
+          depends_on: []
+          outputs: [failure_summary, severity, affected_layer]
+          done_when:
+            - "Expected vs actual behavior, environment and impact are recorded."
+        - id: pick-owner
+          agent: planner
+          depends_on: [inspect-failure]
+          outputs: [owner_agent, agent_set, skill_set]
+          done_when:
+            - "One owner is accountable for the fix; support agents have a trigger."
+        - id: bug-plan
+          agent: planner
+          depends_on: [pick-owner]
+          outputs: [hypotheses, task_graph, validation_plan]
+          done_when:
+            - "Hypotheses are falsifiable and the reproduction task is first."
+      gate: triage-approval
+
+    - id: reproduce
+      agent: tester
+      depends_on: [triage]
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: build-reproduction
+          agent: tester
+          depends_on: [bug-plan]
+          outputs: [minimal_reproduction, environment_notes]
+          done_when:
+            - "The defect reproduces reliably or the blockers are documented."
+        - id: write-failing-test
+          agent: tester
+          depends_on: [build-reproduction]
+          outputs: [failing_test, failure_evidence]
+          done_when:
+            - "The test fails for the reported reason, not an unrelated one."
+
+    - id: diagnose
+      agent: owning-agent
+      depends_on: [reproduce]
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: trace-failure
+          agent: owning-agent
+          depends_on: [write-failing-test]
+          outputs: [evidence_trace, affected_call_sites]
+          done_when:
+            - "The failing layer is identified with logs, query output or stack evidence."
+        - id: state-root-cause
+          agent: owning-agent
+          depends_on: [trace-failure]
+          outputs: [root_cause_statement, blast_radius]
+          done_when:
+            - "The statement explains why the failure occurs and what triggers it."
+
+    - id: fix
+      agent: owning-agent
+      depends_on: [diagnose]
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: apply-fix
+          agent: owning-agent
+          depends_on: [state-root-cause]
+          outputs: [minimal_fix, affected_data_note]
+          done_when:
+            - "The fix changes the cause, not the symptom, and stays in scope."
+        - id: fix-self-check
+          agent: owning-agent
+          depends_on: [apply-fix]
+          outputs: [targeted_test_result, lint_result]
+          done_when:
+            - "The failing test now passes and the touched module checks pass."
+
+    - id: data-remediation
+      agent: database-engineer
+      depends_on: [fix]
+      parallel_with: [verify]
+      optional: true
+      when: "Existing rows were corrupted or must be migrated because of the defect."
+      tasks:
+        - id: plan-remediation
+          agent: database-engineer
+          depends_on: [apply-fix]
+          outputs: [remediation_plan, rollback_plan, backup_requirement]
+          done_when:
+            - "The remediation is batched, idempotent, reversible and locally tested."
+      gate: data-remediation-approval
+
+    - id: verify
+      agent: tester
+      depends_on: [fix]
+      parallel_with: [data-remediation]
+      optional: false
+      tasks:
+        - id: regression-test
+          agent: tester
+          depends_on: [fix-self-check]
+          outputs: [passing_regression_test, related_suite_result]
+          done_when:
+            - "The regression test fails on the pre-fix revision and passes after."
+        - id: full-suite
+          agent: tester
+          depends_on: [regression-test]
+          outputs: [full_suite_results, baseline_comparison]
+          done_when:
+            - "Full suite passes; pre-existing failures are labeled."
+
+    - id: review
+      agent: code-reviewer
+      depends_on: [verify]
+      parallel_with: [security-review]
+      optional: false
+      tasks:
+        - id: review-fix
+          agent: code-reviewer
+          depends_on: [full-suite]
+          outputs: [review_report, verdict]
+          done_when:
+            - "The fix is reviewed for cause, blast radius, tests and regressions."
+
+    - id: security-review
+      agent: security-reviewer
+      depends_on: [verify]
+      parallel_with: [review]
+      optional: true
+      when: "Data exposure, authorization bypass, secrets, uploads or injection are involved."
+      tasks:
+        - id: security-verdict
+          agent: security-reviewer
+          depends_on: [full-suite]
+          outputs: [security_findings, security_verdict]
+          done_when:
+            - "Exposure scope, affected data and required remediation are stated."
+
+    - id: fix-loop
+      agent: orchestrator
+      depends_on: [review, security-review]
+      parallel_with: []
+      optional: true
+      when: "A reviewer reports blocker or major findings."
+      tasks:
+        - id: resolve-review-findings
+          agent: owning-agent
+          depends_on: [review-fix]
+          outputs: [code_fixes, test_updates]
+          done_when:
+            - "Blockers are fixed or explicitly accepted by the user."
+        - id: reverify
+          agent: tester
+          depends_on: [resolve-review-findings]
+          outputs: [revalidation_results]
+          done_when:
+            - "Targeted and full suites pass after the fixes."
+
+    - id: finalize
+      agent: orchestrator
+      depends_on: [fix-loop, review]
+      parallel_with: []
+      optional: false
+      tasks:
+        - id: document-incident
+          agent: owning-agent
+          depends_on: [reverify]
+          outputs: [changelog_entry, issue_note, data_impact_note]
+          done_when:
+            - "Cause, fix, affected versions and manual remediation are documented."
+          optional: true
+        - id: bug-summary
+          agent: orchestrator
+          depends_on: [document-incident]
+          outputs: [root_cause, fix_summary, validation_evidence, residual_risks]
+          done_when:
+            - "The summary states cause, fix, evidence and remaining risk."
+      gate: merge-approval
+
+  parallel_groups:
+    - id: read-only-reviews
+      members: [review, security-review]
+      condition: "Security-relevant defect and both reviewers are available."
+      merge_order: []
+      rule: "Both reviewers are read-only and may run concurrently."
+    - id: fix-and-remediate
+      members: [fix, data-remediation]
+      condition: "Code fix and data remediation touch disjoint files/datasets and remediation is approved."
+      merge_order: [fix, data-remediation]
+      rule: "Never run data remediation before the code fix is validated."
+
+validation:
+  steps:
+    - id: regression-test
+      command: "uv run pytest -q <regression test path>"
+      required: true
+      when: "A regression test exists."
+      on_failure: return_to_fix
+      fallback: "None; a fix without a regression proof is incomplete."
+    - id: related-suite
+      command: "uv run pytest -q <related paths>"
+      required: true
+      when: "Related tests exist."
+      on_failure: return_to_fix
+      fallback: "Run the closest available coverage and report the gap."
+    - id: full-tests
+      command: "uv run pytest -q"
+      required: true
+      when: "A test suite exists."
+      on_failure: return_to_fix
+      fallback: "Report that no suite exists; do not claim validation."
+    - id: lint
+      command: "uv run ruff check ."
+      required: true
+      when: "ruff is configured."
+      on_failure: return_to_fix
+      fallback: "Report the missing linter and skip."
+    - id: typecheck
+      command: "uv run mypy app"
+      required: false
+      when: "mypy or pyright is configured."
+      on_failure: return_to_fix
+      fallback: "Report as skipped with residual risk."
+    - id: migration-check
+      command: "uv run alembic upgrade head && uv run alembic downgrade -1 && uv run alembic upgrade head"
+      required: true
+      when: "The fix or remediation changes migrations."
+      on_failure: return_to_fix
+      fallback: "Disposable/local database only; otherwise report blocked."
+
+approvals:
+  gates:
+    - id: triage-approval
+      stage: triage
+      blocking: true
+      required_when: "Severity is critical, data is exposed, or the fix may break a public contract."
+      fallback: "Present impact and proposed approach; wait."
+    - id: data-remediation-approval
+      stage: data-remediation
+      blocking: true
+      required_when: "Always before modifying existing rows outside a disposable database."
+      fallback: "Stop; require backup, scope, rollback plan and explicit approval."
+    - id: dependency-addition
+      stage: fix
+      blocking: true
+      required_when: "A dependency change is proposed as part of the fix."
+      fallback: "Propose the reason and alternative; wait."
+    - id: merge-approval
+      stage: finalize
+      blocking: true
+      required_when: "Always before commit, push, merge or deploy."
+      fallback: "Stop at a clean working tree; summarize and wait."
+
+outputs:
+  artifacts:
+    - root_cause_statement
+    - regression_test
+    - minimal_fix
+    - validation_evidence
+    - review_verdict
+    - data_impact_note
+  summary_sections:
+    - Summary
+    - Root cause
+    - Files
+    - Validation
+    - Data impact
+    - Risks and follow-ups
+    - Approvals
+
+stop_conditions:
+  - "The defect cannot be reproduced and required evidence is unavailable."
+  - "The minimal fix requires a contract or schema change; re-plan and require approval."
+  - "Existing data was corrupted; remediation requires explicit approval and backup."
+  - "Three fix attempts fail without a validated hypothesis."
+  - "The defect is an active security incident; stop feature work and escalate."
+
+references:
+  skills:
+    - bug-fixing
+    - testing
+    - code-review
+  policies:
+    - coding-standards
+    - security
+    - git-conventions
+    - error-handling
+    - testing
+    - documentation
+  docs:
+    - .agents/README.md
+    - AGENT.md

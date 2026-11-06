@@ -1,0 +1,85 @@
+apiVersion: agent-framework/v1
+kind: Runtime
+id: opencode
+name: OpenCode V2
+version_tested: "V2 agent and skill discovery model; verify against your installed version"
+confidence: high
+
+adapter:
+  mode: generated
+  entrypoint: AGENTS.md
+  generate_command: "python3 .agents/tools/export.py --runtime opencode"
+  generated_files:
+    - path: AGENTS.md
+      source: .agents/manifest.yaml
+      transform: entrypoint
+    - path: .opencode/agents/<agent-id>.md
+      source: .agents/agents/<agent-id>/AGENT.md
+      transform: opencode-agent
+  canonical_source: .agents/
+  do_not_hand_edit: true
+  native_discovery:
+    skills: .agents/skills
+    notes: >-
+      OpenCode V2 discovers project skills from .agents/skills and .claude/skills
+      in addition to .opencode/skills, so canonical skills need no export.
+
+capabilities:
+  project_instructions:
+    supported: true
+    path: AGENTS.md
+    notes: "Loaded as project instructions; generated as a pointer to AGENT.md."
+  subagents:
+    supported: true
+    path: .opencode/agents/
+    format: "Markdown with description, mode: subagent, optional permissions"
+    notes: "Generated from canonical agents. Agent IDs are path-derived, so the filename must match the canonical id."
+  skills:
+    supported: true
+    path: .agents/skills/
+    format: "SKILL.md with name and description frontmatter"
+    notes: "Native project compatibility discovery; invoked with the skill tool by directory-derived ID."
+  hooks:
+    supported: partial
+    mechanism: "OpenCode plugins (tool.execute.before/after and session events)"
+    notes: >-
+      There is no declarative hook file equivalent to hooks.yaml. A plugin can
+      implement the intents, but plugin APIs are versioned and must be reviewed.
+  workflows:
+    supported: false
+    fallback: "The primary agent executes workflow YAML stages and dependencies manually."
+  permissions:
+    supported: true
+    mechanism: "permissions rules: action, resource, effect (allow/ask/deny)"
+    notes: "Generated read-only agents deny the edit action; shell remains permission-controlled by the runtime."
+  agent_selection:
+    supported: true
+    notes: "The primary agent chooses subagents via the subagent tool; descriptions drive selection."
+
+hook_mapping:
+  session_start: "session start / first prompt"
+  pre_tool_use: "plugin tool.execute.before"
+  post_edit: "plugin tool.execute.after"
+  pre_commit: "no native event; use a git pre-commit hook or CI"
+  task_complete: "session idle / summary event"
+
+fallbacks:
+  - feature: hooks
+    fallback: "Execute the hooks/README.md checklist manually; do not install an unverified plugin."
+  - feature: workflows
+    fallback: "Orchestrator enforces stage order, gates and validation from the YAML."
+  - feature: parallel_subagents
+    fallback: "Use foreground subagents when background execution or provider limits are unavailable."
+
+limitations:
+  - "Generated .opencode/agents files must be regenerated after canonical agent changes; editing them is prohibited."
+  - "Plugin hook behavior depends on the V2 plugin API and is not installed by this framework."
+  - "No native workflow engine, approval UI or cross-agent task scheduler."
+  - "Skills are discovered by directory ID; keep directory names and frontmatter names aligned."
+
+verification:
+  - "Confirm AGENTS.md is loaded (project instructions visible in a new session)."
+  - "List agents and confirm all eight subagents appear with descriptions."
+  - "Load a skill by ID and confirm it resolves from .agents/skills."
+  - "Confirm a read-only agent cannot edit files."
+  - "Run `python3 .agents/tools/export.py --runtime opencode --check` to detect stale adapters."
