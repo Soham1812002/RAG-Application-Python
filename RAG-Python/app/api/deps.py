@@ -28,6 +28,8 @@ def get_chat_model() -> BaseChatModel:
         base_url=settings.ollama_base_url,
         model=settings.ollama_llm_model,
         temperature=0.2,
+        reasoning=settings.ollama_reasoning_effort,
+        keep_alive=settings.ollama_keep_alive,
     )
 
 

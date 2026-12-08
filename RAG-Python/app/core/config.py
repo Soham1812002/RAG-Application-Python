@@ -37,10 +37,20 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_embedding_model: str = "nomic-embed-text"
     ollama_llm_model: str = "gemma4:e2b"
+    ollama_reasoning_effort: Literal["low", "medium", "high"] = "medium"
+    ollama_keep_alive: str = "30m"
+
+    # Prompt & Embedding Cache Settings
+    prompt_cache_enabled: bool = True
+    prompt_cache_ttl_seconds: int = 3600
+    prompt_cache_max_entries: int = 500
+    prompt_cache_semantic_threshold: float = 0.96
 
     # Retrieval / reranking settings
     rag_top_k: int = 6
     rag_candidate_pool: int = 20
+    rag_hybrid_search_enabled: bool = True
+    rag_hybrid_keyword_weight: float = 0.3
     rag_reranker_enabled: bool = True
     rag_reranker_max_candidates: int = 6
     rag_reranker_max_chunk_chars: int = 400

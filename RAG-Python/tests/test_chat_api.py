@@ -131,3 +131,42 @@ async def test_stream_nonexistent_session_returns_404(client: AsyncClient) -> No
         json={"content": "Hello?"},
     )
     assert response.status_code == 404
+
+
+async def test_stream_with_images_multimodal(client: AsyncClient) -> None:
+    create_res = await client.post(f"{CHAT_URL}/sessions", json={"title": "Vision Test"})
+    assert create_res.status_code == 201
+    session_id = create_res.json()["id"]
+
+    tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    response = await client.post(
+        f"{CHAT_URL}/sessions/{session_id}/stream",
+        json={
+            "content": "What is in this image?",
+            "images": [tiny_png],
+        },
+    )
+    assert response.status_code == 200
+    assert "event: done" in response.text
+    assert "This is a mock streaming answer." in response.text
+
+    # Turn 2: unrelated question
+    r2 = await client.post(
+        f"{CHAT_URL}/sessions/{session_id}/stream",
+        json={"content": "Hello there!"},
+    )
+    assert r2.status_code == 200
+
+    # Turn 3: follow-up referencing the earlier image
+    r3 = await client.post(
+        f"{CHAT_URL}/sessions/{session_id}/stream",
+        json={"content": "What color was the earlier image?"},
+    )
+    assert r3.status_code == 200
+    assert "event: done" in r3.text
+
+    # Verify the image was persisted on the first user message
+    detail_res = await client.get(f"{CHAT_URL}/sessions/{session_id}")
+    assert detail_res.status_code == 200
+    messages = detail_res.json()["messages"]
+    assert messages[0]["images"] == [tiny_png]

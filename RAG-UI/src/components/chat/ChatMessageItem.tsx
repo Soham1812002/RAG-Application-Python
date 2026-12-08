@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { Bot, User, Copy, Check, AlertCircle } from 'lucide-react';
+import { Bot, User, Copy, Check, AlertCircle, Loader2, Volume2, VolumeX } from 'lucide-react';
 import type { ChatMessage } from '../../types/chat';
 
 interface ChatMessageItemProps {
@@ -9,9 +9,25 @@ interface ChatMessageItemProps {
 
 export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({ message }) => {
   const [copied, setCopied] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const isAssistant = message.role === 'assistant';
   const isError = message.status === 'error';
   const isSending = message.status === 'sending';
+
+  const toggleSpeak = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (speaking) {
+      window.speechSynthesis.cancel();
+      setSpeaking(false);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(message.content);
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    setSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  };
 
   const copyToClipboard = () => {
     navigator.clipboard.writeText(message.content);
@@ -48,29 +64,53 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({ message }) => 
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-              {isAssistant ? 'FastAPI Assistant' : 'You'}
+              {isAssistant ? 'Jarvis' : 'You'}
             </span>
             <span className="text-[11px] text-slate-500">{formattedTime}</span>
           </div>
 
-          {/* Copy Button */}
+          {/* Action Buttons */}
           {message.content && !isSending && (
-            <button
-              onClick={copyToClipboard}
-              className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-slate-400 hover:text-slate-200 rounded hover:bg-slate-800"
-              title="Copy message"
-            >
-              {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
-            </button>
+            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+              {isAssistant && typeof window !== 'undefined' && 'speechSynthesis' in window && (
+                <button
+                  onClick={toggleSpeak}
+                  className="p-1 text-slate-400 hover:text-slate-200 rounded hover:bg-slate-800"
+                  title={speaking ? 'Stop reading' : 'Read aloud'}
+                >
+                  {speaking ? <VolumeX size={14} className="text-indigo-400" /> : <Volume2 size={14} />}
+                </button>
+              )}
+              <button
+                onClick={copyToClipboard}
+                className="p-1 text-slate-400 hover:text-slate-200 rounded hover:bg-slate-800"
+                title="Copy message"
+              >
+                {copied ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+              </button>
+            </div>
           )}
         </div>
 
+        {/* Attached Images */}
+        {message.images && message.images.length > 0 && (
+          <div className="flex flex-wrap gap-2 py-1">
+            {message.images.map((img, idx) => (
+              <img
+                key={idx}
+                src={img}
+                alt={`Uploaded ${idx + 1}`}
+                className="max-h-48 rounded-lg border border-slate-700 object-contain"
+              />
+            ))}
+          </div>
+        )}
+
         {/* Content */}
         {isSending && !message.content ? (
-          <div className="flex items-center space-x-1.5 py-2">
-            <div className="w-2 h-2 rounded-full bg-indigo-400 animate-bounce [animation-delay:-0.3s]"></div>
-            <div className="w-2 h-2 rounded-full bg-indigo-400 animate-bounce [animation-delay:-0.15s]"></div>
-            <div className="w-2 h-2 rounded-full bg-indigo-400 animate-bounce"></div>
+          <div className="flex items-center gap-2.5 py-2 text-sm text-indigo-300">
+            <Loader2 size={16} className="animate-spin text-indigo-400" />
+            <span className="animate-pulse font-medium">Processing...</span>
           </div>
         ) : (
           <div

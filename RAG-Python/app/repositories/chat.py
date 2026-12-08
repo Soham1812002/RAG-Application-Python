@@ -44,8 +44,19 @@ class ChatRepository:
         result = await self._session.execute(statement)
         return [(row[0], int(row[1])) for row in result.all()]
 
-    async def add_message(self, session_id: int, role: MessageRole, content: str) -> ChatMessage:
-        message = ChatMessage(session_id=session_id, role=role, content=content)
+    async def add_message(
+        self,
+        session_id: int,
+        role: MessageRole,
+        content: str,
+        images: list[str] | None = None,
+    ) -> ChatMessage:
+        message = ChatMessage(
+            session_id=session_id,
+            role=role,
+            content=content,
+            images=images or None,
+        )
         self._session.add(message)
         await self._session.flush()
         return message
@@ -77,6 +88,7 @@ class ChatRepository:
         query_embedding: list[float],
         top_k: int = 4,
         candidate_pool: int | None = None,
+        query_text: str | None = None,
     ) -> list[RetrievedChunk]:
         """Perform cosine distance similarity search using pgvector.
 
@@ -114,31 +126,59 @@ class ChatRepository:
                 for row in rows
             ]
 
-        # PostgreSQL with pgvector cosine_distance operator (<=>)
-        distance = DocumentChunk.embedding.cosine_distance(query_embedding).label("distance")
+        # PostgreSQL with pgvector cosine_distance operator (<=>) + optional FTS hybrid scoring
+        from app.core.config import settings
 
-        statement = (
-            select(
-                DocumentChunk.id.label("chunk_id"),
-                DocumentChunk.document_id,
-                Document.title.label("document_title"),
-                DocumentChunk.content,
-                distance,
-                DocumentChunk.chunk_metadata,
+        distance = DocumentChunk.embedding.cosine_distance(query_embedding).label("distance")
+        use_hybrid = settings.rag_hybrid_search_enabled and bool(query_text and query_text.strip())
+
+        if use_hybrid:
+            ts_vector = func.to_tsvector("english", DocumentChunk.content)
+            ts_query = func.plainto_tsquery("english", query_text)
+            fts_rank = func.ts_rank_cd(ts_vector, ts_query).label("fts_rank")
+            statement = (
+                select(
+                    DocumentChunk.id.label("chunk_id"),
+                    DocumentChunk.document_id,
+                    Document.title.label("document_title"),
+                    DocumentChunk.content,
+                    distance,
+                    fts_rank,
+                    DocumentChunk.chunk_metadata,
+                )
+                .join(Document, DocumentChunk.document_id == Document.id)
+                .order_by(distance.asc())
+                .limit(pool_size)
             )
-            .join(Document, DocumentChunk.document_id == Document.id)
-            .order_by(distance.asc())
-            .limit(pool_size)
-        )
+        else:
+            statement = (
+                select(
+                    DocumentChunk.id.label("chunk_id"),
+                    DocumentChunk.document_id,
+                    Document.title.label("document_title"),
+                    DocumentChunk.content,
+                    distance,
+                    DocumentChunk.chunk_metadata,
+                )
+                .join(Document, DocumentChunk.document_id == Document.id)
+                .order_by(distance.asc())
+                .limit(pool_size)
+            )
 
         result = await self._session.execute(statement)
-        rows = [row for row in result.all() if not _is_navigation(row.chunk_metadata)][:top_k]
+        rows = [row for row in result.all() if not _is_navigation(row.chunk_metadata)]
 
+        kw_weight = settings.rag_hybrid_keyword_weight if use_hybrid else 0.0
         retrieved: list[RetrievedChunk] = []
         for row in rows:
             dist_val = float(row.distance) if row.distance is not None else 1.0
             # Convert cosine distance to cosine similarity (1.0 - distance)
-            sim_score = max(0.0, 1.0 - dist_val)
+            vec_score = max(0.0, 1.0 - dist_val)
+            if use_hybrid:
+                fts_val = min(1.0, float(row.fts_rank or 0.0))
+                sim_score = min(1.0, vec_score + kw_weight * fts_val)
+            else:
+                sim_score = vec_score
             retrieved.append(
                 RetrievedChunk(
                     chunk_id=row.chunk_id,
@@ -150,7 +190,10 @@ class ChatRepository:
                 )
             )
 
-        return retrieved
+        if use_hybrid:
+            retrieved.sort(key=lambda c: c.similarity_score, reverse=True)
+
+        return retrieved[:top_k]
 
 
 def _is_navigation(metadata: dict[str, object] | None) -> bool:

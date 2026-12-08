@@ -35,12 +35,12 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
             {backendStatus === 'online' ? (
               <>
                 <Wifi size={11} className="text-emerald-400" />
-                <span className="text-emerald-400 font-medium">FastAPI Ready</span>
+                <span className="text-emerald-400 font-medium">Jarvis Ready</span>
               </>
             ) : (
               <>
                 <WifiOff size={11} className="text-amber-400" />
-                <span className="text-amber-400 font-medium">FastAPI Disconnected</span>
+                <span className="text-amber-400 font-medium">Jarvis Disconnected</span>
               </>
             )}
           </span>

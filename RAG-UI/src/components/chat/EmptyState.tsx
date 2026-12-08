@@ -36,7 +36,7 @@ export const EmptyState: React.FC<EmptyStateProps> = ({ onSelectPrompt }) => {
       </div>
 
       <h2 className="text-2xl md:text-3xl font-bold text-white mb-2 tracking-tight">
-        FastAPI Chat Assistant
+        Jarvis Assistant
       </h2>
       <p className="text-slate-400 text-sm md:text-base mb-8 max-w-md">
         Connect directly to your local Python FastAPI backend. Ask questions, test APIs, or trigger tasks.

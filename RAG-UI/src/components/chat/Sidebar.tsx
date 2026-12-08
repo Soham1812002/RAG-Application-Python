@@ -52,7 +52,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 ⚡
               </div>
               <span className="font-semibold text-sm text-white tracking-wide">
-                FastAPI Chat
+                Jarvis
               </span>
             </div>
             <button

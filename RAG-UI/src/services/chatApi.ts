@@ -76,7 +76,9 @@ export async function streamChatMessage(
   content: string,
   onToken: (token: string) => void,
   settings: ChatSettings = defaultSettings,
-  abortSignal?: AbortSignal
+  abortSignal?: AbortSignal,
+  reasoningEffort: 'low' | 'medium' | 'high' = 'medium',
+  images?: string[]
 ): Promise<{ fullText: string }> {
   const base = getBaseUrl(settings);
   const url = `${base}/api/v1/chat/sessions/${sessionId}/stream`;
@@ -90,6 +92,8 @@ export async function streamChatMessage(
     body: JSON.stringify({
       content: content.trim(),
       response_style: 'normal',
+      reasoning_effort: reasoningEffort,
+      ...(images && images.length > 0 ? { images } : {}),
     }),
     signal: abortSignal,
   });
@@ -171,16 +175,11 @@ export async function streamChatMessage(
  * Fallback response generator if backend is completely offline or unreachable
  */
 export async function getMockStreamResponse(
-  query: string,
+  _query: string,
   onToken: (token: string) => void
 ): Promise<{ fullText: string }> {
   const mockText =
-    `Hello! I received your query: **"${query}"**.\n\n` +
-    `Your FastAPI server at \`http://localhost:8000\` is active and ready. ` +
-    `You can explore API endpoints such as:\n` +
-    `- \`POST /api/v1/chat/sessions/{id}/stream\` (Real-time SSE token stream)\n` +
-    `- \`POST /api/v1/documents/upload\` (RAG document ingestion)\n` +
-    `- \`GET /health/live\` & \`GET /health/ready\``;
+    `I'm unable to process your request right now. Please check that the backend service is running and try again.`;
 
   const words = mockText.split(' ');
   let accumulated = '';

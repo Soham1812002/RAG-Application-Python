@@ -13,6 +13,7 @@ from app.schemas.document import (
     DocumentList,
     DocumentRead,
 )
+from app.services.cache import prompt_cache
 from app.services.chunking import CHUNKER_VERSION, Chunker
 
 logger = logging.getLogger(__name__)
@@ -88,6 +89,7 @@ class IngestionService:
         await self._repository.add_chunks(chunks)
         await self._commit()
         await self._session.refresh(document)
+        prompt_cache.invalidate()
 
         return DocumentRead(
             id=document.id,
@@ -138,6 +140,7 @@ class IngestionService:
             raise NotFoundError(f"Document {document_id} not found.")
         await self._repository.delete_document(doc)
         await self._commit()
+        prompt_cache.invalidate()
 
     async def _commit(self) -> None:
         try:

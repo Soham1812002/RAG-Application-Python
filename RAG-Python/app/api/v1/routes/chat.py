@@ -100,6 +100,8 @@ async def stream_chat_completion(
         top_k=top_k,
         max_tokens=payload.max_tokens,
         response_style=payload.response_style,
+        reasoning_effort=payload.reasoning_effort,
+        images=payload.images,
     )
 
     return StreamingResponse(

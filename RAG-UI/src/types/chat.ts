@@ -6,6 +6,7 @@ export interface ChatMessage {
   status?: 'sending' | 'sent' | 'error';
   error?: string;
   backendSessionId?: number | string;
+  images?: string[];
   sources?: Array<{
     title?: string;
     snippet?: string;
@@ -25,9 +26,13 @@ export interface ChatSession {
   updatedAt: number;
 }
 
+export type ReasoningEffort = 'low' | 'medium' | 'high';
+
 export interface ChatRequestPayload {
   content: string;
   response_style?: string;
+  reasoning_effort?: ReasoningEffort;
+  images?: string[];
   max_tokens?: number;
 }
 

@@ -20,12 +20,37 @@ from app.services.embedding import LangChainOllamaEmbeddingService
 logger = logging.getLogger(__name__)
 
 
-def convert_db_messages_to_langchain(messages: Sequence[ChatMessage]) -> list[BaseMessage]:
-    """Convert persistent database ChatMessage records into LangChain BaseMessage objects."""
+def convert_db_messages_to_langchain(
+    messages: Sequence[ChatMessage],
+    max_history_images: int = 2,
+) -> list[BaseMessage]:
+    """Convert persistent database ChatMessage records into LangChain BaseMessage objects.
+
+    Re-attaches up to ``max_history_images`` most recent user images so follow-up
+    turns in a session can reference earlier images without unbounded token growth.
+    """
+    # Identify which messages (scanning newest-first) can retain their images
+    remaining_images = max_history_images
+    retain_images_for_idx: dict[int, list[str]] = {}
+    for idx in range(len(messages) - 1, -1, -1):
+        msg = messages[idx]
+        if msg.role == MessageRole.USER and msg.images and remaining_images > 0:
+            slice_imgs = list(msg.images[-remaining_images:])
+            retain_images_for_idx[idx] = slice_imgs
+            remaining_images -= len(slice_imgs)
+
     lc_messages: list[BaseMessage] = []
-    for msg in messages:
+    for idx, msg in enumerate(messages):
         if msg.role == MessageRole.USER:
-            lc_messages.append(HumanMessage(content=msg.content))
+            imgs = retain_images_for_idx.get(idx)
+            if imgs:
+                content_blocks: list[str | dict[str, object]] = [
+                    {"type": "text", "text": msg.content},
+                    *[{"type": "image_url", "image_url": {"url": img}} for img in imgs],
+                ]
+                lc_messages.append(HumanMessage(content=content_blocks))
+            else:
+                lc_messages.append(HumanMessage(content=msg.content))
         elif msg.role == MessageRole.ASSISTANT:
             lc_messages.append(AIMessage(content=msg.content))
         elif msg.role == MessageRole.SYSTEM:
@@ -100,9 +125,15 @@ class ChatService:
         session_id: int,
         role: MessageRole,
         content: str,
+        images: list[str] | None = None,
     ) -> ChatMessageRead:
         """Add a message to a chat session and commit."""
-        message = await self._repo.add_message(session_id=session_id, role=role, content=content)
+        message = await self._repo.add_message(
+            session_id=session_id,
+            role=role,
+            content=content,
+            images=images,
+        )
         await self._session.commit()
         await self._session.refresh(message)
         return ChatMessageRead.model_validate(message)
@@ -131,6 +162,7 @@ class ChatService:
         query_embedding = await self._embedding_service.embed_query(query)
         return await self._repo.search_similar_chunks(
             query_embedding=query_embedding,
+            query_text=query,
             top_k=top_k,
             candidate_pool=candidate_pool,
         )

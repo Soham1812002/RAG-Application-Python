@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import type { ChatMessage, ChatSession, ChatSettings } from '../types/chat';
+import type { ChatMessage, ChatSession, ChatSettings, ReasoningEffort } from '../types/chat';
 import {
   checkBackendHealth,
   createBackendSession,
@@ -23,7 +23,7 @@ function createDefaultSession(): ChatSession {
         id: `welcome-${Date.now()}`,
         role: 'assistant',
         content:
-          '👋 Hello! I am your AI assistant connected to your FastAPI RAG backend.\n\nAsk me anything or choose one of the suggested prompts below!',
+          '👋 Hello! I am Jarvis, your Knowledge Base AI assistant.\n\nAsk me anything about your uploaded documents or choose one of the suggested prompts below!',
         timestamp: Date.now(),
         status: 'sent',
       },
@@ -138,7 +138,11 @@ export function useChat() {
   );
 
   const sendMessage = useCallback(
-    async (text: string) => {
+    async (
+      text: string,
+      reasoningEffort: ReasoningEffort = 'medium',
+      images: string[] = []
+    ) => {
       const trimmed = text.trim();
       if (!trimmed || isLoading) return;
 
@@ -153,6 +157,7 @@ export function useChat() {
         content: trimmed,
         timestamp: Date.now(),
         status: 'sent',
+        ...(images.length > 0 ? { images } : {}),
       };
 
       const assistantMessage: ChatMessage = {
@@ -215,7 +220,9 @@ export function useChat() {
               }));
             },
             settings,
-            controller.signal
+            controller.signal,
+            reasoningEffort,
+            images
           );
 
           // Mark done

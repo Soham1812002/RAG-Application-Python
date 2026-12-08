@@ -78,7 +78,7 @@ export const DocumentsPage: React.FC = () => {
               <h1 className="text-sm md:text-base font-bold text-white tracking-tight">
                 Knowledge Base Management
               </h1>
-              <p className="text-[11px] text-slate-400">FastAPI RAG Ingestion & Vector Index</p>
+              <p className="text-[11px] text-slate-400">Jarvis RAG Ingestion & Vector Index</p>
             </div>
           </div>
         </div>

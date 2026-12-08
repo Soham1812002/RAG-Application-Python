@@ -24,6 +24,8 @@ class ChatMessageCreate(BaseModel):
     content: str = Field(min_length=3, max_length=2000)
     max_tokens: int | None = Field(default=None, ge=32, le=1024)
     response_style: Literal["concise", "normal", "detailed"] = Field(default="normal")
+    reasoning_effort: Literal["low", "medium", "high"] = Field(default="medium")
+    images: list[str] = Field(default_factory=list, max_length=4)
 
 
 class ChatMessageRead(BaseModel):
@@ -35,6 +37,7 @@ class ChatMessageRead(BaseModel):
     session_id: int
     role: MessageRole
     content: str
+    images: list[str] | None = None
     created_at: datetime
 
 
