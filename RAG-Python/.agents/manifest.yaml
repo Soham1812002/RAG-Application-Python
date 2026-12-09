@@ -7,7 +7,7 @@ metadata:
     Vendor-independent AI development framework for a Python/FastAPI project.
     Canonical agents, skills, workflows, policies and hooks live under
     .agents/ and are exported to runtime-specific entrypoints on demand.
-  updated: "2026-11-02"
+  updated: "2026-12-09"
 
 project:
   name: python-fastapi
@@ -16,10 +16,10 @@ project:
     language: python
     python_version: "3.12"
     framework: fastapi
-    api_style: rest-json
+    api_style: REST JSON and SSE
     validation: pydantic-2
     settings: pydantic-settings
-    database: postgresql
+    database: PostgreSQL 17 with pgvector
     driver: psycopg-3
     preferred_data_access: sqlalchemy-2-async
     preferred_migrations: alembic
@@ -28,16 +28,16 @@ project:
     preferred_http_client: httpx
     preferred_tooling:
       - ruff
-      - mypy
+      - ty
       - uv
-  target_python: "3.12 (pinned through .python-version and requires-python)"
+    frontend: React, TypeScript, Vite
+    model_runtime: Ollama
+  target_python: "3.12 or newer (pyproject.toml)"
   status_notes: >-
-    A FastAPI task CRUD service is scaffolded with uv, SQLAlchemy 2 async,
-    psycopg 3, Alembic, Pydantic v2 and a pytest suite. Verify commands before
-    claiming they pass. Commits, pushes, deployments and destructive migrations
-    still require explicit approval.
+    Local knowledge-base ingestion and multimodal RAG chat. Run backend commands
+    from RAG-Python and frontend commands from RAG-UI. See each README for setup.
   commands:
-    install: "uv sync"
+    install: "uv sync --locked"
     run: "uv run uvicorn app.main:app --reload"
     db_up: "docker compose up -d db"
     db_down: "docker compose down"
@@ -51,6 +51,10 @@ project:
     migrate: "uv run alembic upgrade head"
     migrate_down: "uv run alembic downgrade -1"
     migration_check: "uv run alembic check"
+    ui_install: "npm ci"
+    ui_run: "npm run dev"
+    ui_lint: "npm run lint"
+    ui_build: "npm run build"
   command_fallbacks:
     no_uv: "Use python -m <tool> inside the active virtualenv, or the project's documented runner."
     no_tooling: "Report the missing command, skip the step, and never claim it passed."
@@ -104,7 +108,7 @@ agents:
     handoffs: [backend-developer, frontend-developer, database-engineer, tester, planner]
   - id: frontend-developer
     path: .agents/agents/frontend-developer/AGENT.md
-    description: Implement server-rendered templates, HTMX/static UI, or SPA clients that consume the FastAPI contract.
+    description: Implement the React UI and its integration with the FastAPI contract.
     read_only: false
     workflows: [feature-development, bug-fixing, refactoring]
     skills: [feature-development, bug-fixing, refactoring, testing]
@@ -171,6 +175,12 @@ skills:
     description: Behavior-preserving change in small, reversible steps guarded by characterization tests.
     used_by: [planner, architect, frontend-developer, backend-developer, database-engineer, tester]
     workflows: [refactoring]
+
+  - id: documentation-maintenance
+    path: .agents/skills/documentation-maintenance/SKILL.md
+    description: Audit and update repository documentation against code, configuration, and workflows.
+    used_by: []
+    workflows: []
 
 workflows:
   - id: feature-development
@@ -256,7 +266,7 @@ runtimes:
 
 conventions:
   id_pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
-  path_references: "Repository-root relative"
+  path_references: "Relative to RAG-Python unless stated otherwise"
   canonical_language: en
   allow_placeholder_content: false
   one_writer_per_file: true
@@ -273,4 +283,4 @@ validation:
     - workflow_references_resolve
     - workflow_dag_is_acyclic
     - markdown_path_references_exist
-  last_validated: "2026-11-02"
+  last_validated: "2026-12-09"

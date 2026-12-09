@@ -302,10 +302,16 @@ validation:
       when: "ruff is configured."
       on_failure: return_to_fix
       fallback: "Report the missing linter and skip."
+    - id: frontend-checks
+      command: "npm --prefix ../RAG-UI run lint && npm --prefix ../RAG-UI run build"
+      required: true
+      when: "Changes to RAG-UI are in scope."
+      on_failure: return_to_fix
+      fallback: "Report missing Node.js or npm and any remaining browser checks."
     - id: typecheck
-      command: "uv run mypy app"
+      command: "uv run ty check"
       required: false
-      when: "mypy or pyright is configured."
+      when: "Backend Python changes are in scope."
       on_failure: return_to_fix
       fallback: "Report as skipped with residual risk."
     - id: contract-check

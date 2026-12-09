@@ -27,7 +27,7 @@ trigger:
     - page
     - component
   examples:
-    - "Add a /tasks endpoint with pagination and filtering"
+    - "Add document list filtering"
     - "Let users upload an avatar and return a public URL"
     - "Expose invoice totals in the account summary"
   exclude_when:
@@ -73,7 +73,7 @@ agents:
     - agent: database-engineer
       when: "Models, constraints, indexes, queries with performance risk, or migrations change."
     - agent: frontend-developer
-      when: "Templates, static assets, HTMX partials or an SPA client are in scope."
+      when: "Changes to RAG-UI are in scope."
     - agent: security-reviewer
       when: "Authentication, authorization, tenant isolation, secrets, uploads, payments, external URLs or untrusted output are touched."
   skip_rules:
@@ -219,7 +219,7 @@ execution:
       depends_on: [design]
       parallel_with: [data, implementation-backend]
       optional: true
-      when: "Templates, static assets, HTMX partials or an SPA client are in scope."
+      when: "Changes to RAG-UI are in scope."
       tasks:
         - id: implement-ui
           agent: frontend-developer
@@ -359,10 +359,16 @@ validation:
       when: "ruff is configured."
       on_failure: return_to_fix
       fallback: "Run the project formatter check if present."
+    - id: frontend-checks
+      command: "npm --prefix ../RAG-UI run lint && npm --prefix ../RAG-UI run build"
+      required: true
+      when: "Changes to RAG-UI are in scope."
+      on_failure: return_to_fix
+      fallback: "Report missing Node.js or npm and any remaining browser checks."
     - id: typecheck
-      command: "uv run mypy app"
+      command: "uv run ty check"
       required: false
-      when: "mypy or pyright is configured."
+      when: "Backend Python changes are in scope."
       on_failure: return_to_fix
       fallback: "Report as skipped with residual risk."
     - id: targeted-tests

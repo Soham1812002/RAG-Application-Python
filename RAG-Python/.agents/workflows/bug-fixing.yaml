@@ -26,7 +26,7 @@ trigger:
     - 500
     - flaky
   examples:
-    - "POST /tasks returns 500 when the description is empty"
+    - "POST /api/v1/documents returns 500 for empty content"
     - "Users can see another tenant's invoices"
     - "The login test started failing after the last dependency update"
   exclude_when:
@@ -318,10 +318,16 @@ validation:
       when: "ruff is configured."
       on_failure: return_to_fix
       fallback: "Report the missing linter and skip."
+    - id: frontend-checks
+      command: "npm --prefix ../RAG-UI run lint && npm --prefix ../RAG-UI run build"
+      required: true
+      when: "Changes to RAG-UI are in scope."
+      on_failure: return_to_fix
+      fallback: "Report missing Node.js or npm and any remaining browser checks."
     - id: typecheck
-      command: "uv run mypy app"
+      command: "uv run ty check"
       required: false
-      when: "mypy or pyright is configured."
+      when: "Backend Python changes are in scope."
       on_failure: return_to_fix
       fallback: "Report as skipped with residual risk."
     - id: migration-check

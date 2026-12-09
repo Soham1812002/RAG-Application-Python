@@ -1,203 +1,182 @@
-# python-fastAPI
+# RAG backend
 
-A retrieval-augmented chat API built with FastAPI, SQLAlchemy 2 (async),
-PostgreSQL with pgvector, Alembic and Pydantic v2, plus a vendor-independent AI
-development framework in `.agents/`.
+FastAPI serves document ingestion and conversational RAG. SQLAlchemy and Alembic
+manage PostgreSQL 17 with pgvector. LangChain connects to Ollama for embeddings,
+reranking, history summaries, and text or image-aware chat.
 
-## Overview
-
-- **Runtime:** Python 3.12 managed by [uv](https://docs.astral.sh/uv/)
-- **API:** FastAPI with typed Pydantic v2 request/response models
-- **Database:** PostgreSQL 17 through `psycopg` 3 and SQLAlchemy 2 async
-- **Migrations:** Alembic (explicit, reversible revisions)
-- **Quality:** Ruff, mypy (strict), pytest, pytest-asyncio, coverage
-- **Tests:** in-memory SQLite via `aiosqlite`, so no database is needed
-
-The application is layered: routes → services → repositories → models. Services
-own transaction boundaries; repositories contain queries; routes stay thin.
-
-## Quick Start
-
-For complete Linux, macOS and Windows instructions to start the database,
-Ollama models, API and UI together, see the [repository setup guide](../README.md).
-
-Prerequisites: Python 3.12+, `uv`, and Docker with Docker Compose. The Compose
-file publishes PostgreSQL on host port `5433`; the example `.env` is configured
-for that port.
-
-```bash
-cp .env.example .env
-docker compose up -d db
-uv sync
-uv run alembic upgrade head
-uv run uvicorn app.main:app --reload
-```
-
-Open <http://127.0.0.1:8000/docs> for Swagger UI or
-<http://127.0.0.1:8000/redoc> for ReDoc.
-
-To use an existing PostgreSQL instance, set `DATABASE_URL` in `.env`:
-
-```dotenv
-DATABASE_URL=postgresql+psycopg://user:password@host:5432/database
-```
+Follow the [local setup guide](../README.md) to start PostgreSQL, Ollama, the API,
+and the UI. Run backend commands from `RAG-Python/`. Swagger UI is at
+<http://localhost:8000/docs> and ReDoc is at <http://localhost:8000/redoc>.
 
 ## API
 
-| Method | Path | Purpose |
+The table uses the default prefix `/api/v1`. Health endpoints are unversioned.
+The API has no authentication or per-user authorization. Clients with API
+access can read chat history and manage the shared document corpus.
+
+| Method | Path | Behavior |
 | --- | --- | --- |
-| `GET` | `/health/live` | Liveness probe |
-| `GET` | `/health/ready` | Readiness probe (checks the database) |
+| GET | `/health/live` | Checks that the API is running |
+| GET | `/health/ready` | Checks the database connection |
+| POST | `/api/v1/chat/sessions` | Creates a session with an optional title (201) |
+| GET | `/api/v1/chat/sessions` | Lists session summaries with message counts |
+| GET | `/api/v1/chat/sessions/{session_id}` | Returns session metadata and full message history, including stored image attachments |
+| POST | `/api/v1/chat/sessions/{session_id}/stream` | Saves a prompt and streams the assistant response |
+| POST | `/api/v1/documents` | Ingests JSON with `title`, `content`, and optional `source` and `metadata` (201) |
+| POST | `/api/v1/documents/upload` | Ingests a multipart `file` and optional `title` (201) |
+| GET | `/api/v1/documents` | Returns `items`, `total`, `limit`, and `offset` |
+| GET | `/api/v1/documents/{document_id}` | Returns document metadata and chunk count |
+| DELETE | `/api/v1/documents/{document_id}` | Deletes the document and its chunks (204) |
 
-The chat and knowledge-base endpoints are listed in the next section.
+Both list endpoints take `limit` (1–100, default 20) and `offset` (default 0).
+Document creation responses include a `Location` header. Uploads accept
+`.txt`, `.md`, `.markdown`, or `.pdf`; PDF extraction requires selectable text.
 
-Errors use `application/problem+json` with `type`, `title`, `status`, `code`,
-`detail`, `instance` and `request_id`. Validation errors include a field-level
-`errors` array. Every response carries an `X-Request-ID` header.
+### Streaming chat
 
-## RAG chat and evaluation
-
-Chat and knowledge-base endpoints:
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `POST` | `/api/v1/chat/sessions` | Create a conversation |
-| `GET` | `/api/v1/chat/sessions` | List conversations |
-| `GET` | `/api/v1/chat/sessions/{id}` | Fetch a conversation and its messages |
-| `POST` | `/api/v1/chat/sessions/{id}/stream` | Stream a grounded answer as SSE |
-| `POST` | `/api/v1/documents` | Ingest raw text |
-| `POST` | `/api/v1/documents/upload` | Upload `.txt`, `.md` or `.pdf` |
-| `GET` | `/api/v1/documents` | List documents |
-| `DELETE` | `/api/v1/documents/{id}` | Delete a document and its chunks |
-
-Retrieval keeps chunks above `RAG_MIN_SIMILARITY_THRESHOLD`, fetches a larger
-candidate pool, and then uses the configured chat model as a listwise reranker
-before sending the final chunks to generation. Conversation history is limited
-to the most recent messages and, above a token threshold, older turns are
-summarized by an LLM only for prompt injection; stored messages are never
-rewritten.
-
-Run the golden-set evaluation (requires PostgreSQL and Ollama):
+Create a session, then substitute its ID in the streaming URL.
 
 ```bash
-uv run python -m evals.run_eval --reseed --check-baseline
+curl -N 'http://localhost:8000/api/v1/chat/sessions/1/stream?top_k=6' \
+  -H 'Content-Type: application/json' \
+  -d '{"content":"What does the handbook say about travel?","response_style":"concise"}'
 ```
 
-Answers are scored by an LLM judge on correctness, groundedness, completeness,
-refusal quality and leakage. Deterministic keyword metrics are still recorded
-as secondary signals.
+- `content` is required (3–2,000 characters). Optional fields include
+  `response_style` (`concise`, `normal`, `detailed`), `reasoning_effort`
+  (`low`, `medium`, `high`), `max_tokens` (32–1,024, subject to server limits),
+  and `images` (up to four strings, sent as image data URLs by the UI).
+  The `top_k` query parameter accepts 1–20.
+- `context` carries `sources` with chunk and document IDs, titles, and scores.
+  A cache hit also includes `cached: true`. Each `token` carries a text
+  fragment. `done` returns `message_id`, `session_id`, and saved `content`.
+  Generation failures can emit `error`. Clients should treat EOF without
+  `done` as an incomplete response.
+- Before streaming, HTTP errors use `application/problem+json` with `type`,
+  `title`, `status`, `code`, `detail`, `instance`, and `request_id`. Validation
+  errors also carry an `errors` array. Use `X-Request-ID` to correlate responses
+  with logs. Prompt rejection and per-IP-and-session rate limiting happen before
+  the stream starts. The session token budget is checked inside the stream.
 
-## Data Model
+## Ingestion and retrieval
 
-`documents`:
+1. [Ingestion](app/services/ingestion.py) extracts or accepts text, runs the
+   [structure-aware chunker](app/services/chunking.py), embeds chunks, and saves
+   the document and its chunks in one transaction.
+2. [Retrieval](app/repositories/chat.py) selects a candidate pool by pgvector
+   cosine distance. With hybrid search enabled, PostgreSQL English full-text
+   rank boosts scores **within that vector candidate pool**. The pipeline
+   drops navigation chunks and filters the resulting scores against
+   `RAG_MIN_SIMILARITY_THRESHOLD`.
+3. [RAG orchestration](app/services/rag.py) optionally reranks the candidates
+   with the chat model, then streams a response with the selected context.
+   History compaction summarizes older turns for the prompt while preserving
+   stored messages. Prompt history can reattach up to two recent user images
+   before compaction. Image-aware turns need an Ollama model with vision support.
+4. [Caches](app/services/cache.py) hold query embeddings and exact or semantic
+   answers in memory. Answer cache lookups apply to text-only first turns and
+   match on response style and reasoning effort. Cache keys omit `top_k` and
+   `max_tokens`. Ingestion and deletion invalidate the answer cache in the
+   current process. Each API worker has its own caches and rate limiter.
 
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | integer | Primary key |
-| `title` | varchar(255) | Display title |
-| `source` | varchar(500) | Optional origin (upload filename or URI) |
-| `doc_metadata` | jsonb | Optional extraction metadata |
-| `created_at` | timestamptz | Server default `now()` |
-| `updated_at` | timestamptz | Server default `now()` |
+## Database and migrations
 
-`document_chunks`:
-
-| Column | Type | Notes |
-| --- | --- | --- |
-| `id` | integer | Primary key |
-| `document_id` | integer | FK to `documents.id`, `ON DELETE CASCADE` |
-| `chunk_index` | integer | Position within the document |
-| `content` | text | Chunk text |
-| `embedding` | vector(768) | `nomic-embed-text` embedding |
-| `chunk_metadata` | jsonb | Page, heading path and other source metadata |
-| `created_at` | timestamptz | Server default `now()` |
-
-`ix_document_chunks_embedding_hnsw` is an HNSW index using cosine distance.
-
-`chat_sessions` and `chat_messages` store conversations; messages cascade from
-their session and use the `user` / `assistant` / `system` role enum.
-
-## Development Commands
+- `documents` owns metadata and cascades deletion to `document_chunks`.
+  Chunks store source metadata and a 768-dimensional vector with an HNSW
+  cosine index.
+- `chat_sessions` owns `chat_messages`. Messages store user, assistant, or
+  system roles. User attachments are stored in the nullable `images` JSON
+  column and returned when fetching session details.
+- [Revision 0006](alembic/versions/0006_add_chunk_fts_gin_index.py) adds the
+  English full-text GIN index. [Revision 0007](alembic/versions/0007_add_images_to_chat_messages.py)
+  adds the image column. Downgrading 0007 drops saved attachments. Back up
+  data before a downgrade that drops data.
 
 ```bash
-uv run ruff check .                          # lint
-uv run ruff format --check .                 # formatting
-uv run mypy app                              # strict type check
-uv run pytest -q                             # tests
-uv run pytest --cov=app --cov-report=term-missing -q
-uv run alembic upgrade head                  # apply migrations
-uv run alembic downgrade -1                  # roll back one revision
-uv run alembic check                         # detect model/migration drift
+uv run alembic heads
+uv run alembic upgrade head
+uv run alembic check
 ```
 
-Create a new migration after changing models:
-
-```bash
-uv run alembic revision --autogenerate -m "describe change"
-# review the generated file and its downgrade path before applying it
-```
-
-## Project Layout
-
-```text
-app/
-├── main.py                  # app factory, middleware, lifespan
-├── core/                    # settings, errors, logging
-├── db/                      # declarative base, engine/session dependency
-├── models/                  # SQLAlchemy ORM models
-├── schemas/                 # Pydantic request/response models
-├── repositories/            # database queries
-├── services/                # ingestion, retrieval, reranking, compaction
-└── api/
-    ├── deps.py              # dependency wiring
-    ├── routes/health.py     # probes
-    └── v1/routes/           # chat and document endpoints
-alembic/                     # migration environment and revisions
-evals/                       # golden dataset, judge and eval runner
-tests/                       # API and health tests
-.agents/                     # canonical AI development framework
-```
+Run `alembic check` against a migrated PostgreSQL database. For model changes,
+generate a revision with `uv run alembic revision --autogenerate -m "describe change"`
+and inspect both migration directions.
 
 ## Configuration
 
-Settings come from environment variables or `.env` (see `.env.example`):
+Values come from process environment variables or `.env`. Copy the
+[local example](.env.example) for Compose and Vite. The table lists code defaults
+from [Settings](app/core/config.py). All entries have defaults for local use.
+Keep any real database credentials in local configuration.
 
-| Variable | Default | Notes |
+| Setting | Code default | Purpose |
 | --- | --- | --- |
 | `APP_NAME` | `python-fastapi` | OpenAPI title |
-| `ENVIRONMENT` | `local` | `local`, `test` or `production` |
-| `DEBUG` | `false` | Must be false in production |
-| `API_V1_PREFIX` | `/api/v1` | Must start with `/` |
-| `DATABASE_URL` | local PostgreSQL | Production requires PostgreSQL |
-| `DB_ECHO` | `false` | Log SQL statements |
-| `CORS_ORIGINS` | `[]` | JSON list, e.g. `["http://localhost:3000"]` |
+| `ENVIRONMENT` | `local` | `local`, `test`, or `production` |
+| `DEBUG` | `false` | Debug mode |
+| `API_V1_PREFIX` | `/api/v1` | Route prefix starting with `/`. The current UI calls `/api/v1` directly |
+| `DATABASE_URL` | Local PostgreSQL on port 5432 | SQLAlchemy URL. The example uses port 5433 for Compose |
+| `DB_ECHO` | `false` | SQLAlchemy SQL logging |
+| `CORS_ORIGINS` | `[]` | JSON array of browser origins. The example allows `http://localhost:5173` |
 | `LOG_LEVEL` | `INFO` | Python logging level |
-| `RAG_TOP_K` | `6` | Final chunks sent to generation |
-| `RAG_CANDIDATE_POOL` | `20` | First-stage retrieval pool before reranking |
-| `RAG_RERANKER_ENABLED` | `true` | Listwise LLM reranking |
-| `RAG_RERANKER_MAX_CANDIDATES` | `6` | Candidates scored by the reranker |
-| `RAG_RERANKER_MAX_CHUNK_CHARS` | `400` | Candidate text shown to the reranker |
-| `HISTORY_MAX_MESSAGES` | `20` | Recent messages loaded for the prompt |
-| `HISTORY_COMPACTION_TOKEN_THRESHOLD` | `1500` | Approximate token trigger |
-| `HISTORY_COMPACTION_KEEP_LAST` | `4` | Recent messages kept verbatim |
+| `EMBEDDING_DIMENSION` | `768` | Declared embedding dimension. The current models and migrations fix the vector column at 768 independently |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server URL |
+| `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | Model for indexing documents and embedding queries. Re-embed existing documents if changing models |
+| `OLLAMA_LLM_MODEL` | `gemma4:e2b` | Model for generation, reranking, and compaction |
+| `OLLAMA_REASONING_EFFORT` | `medium` | Default model reasoning level. The stream request schema defaults to `medium` independently |
+| `OLLAMA_KEEP_ALIVE` | `30m` | How long Ollama keeps the chat model loaded |
+| `PROMPT_CACHE_ENABLED` | `true` | Enable query embedding and answer caches |
+| `PROMPT_CACHE_TTL_SECONDS` | `3600` | Expiration for both caches |
+| `PROMPT_CACHE_MAX_ENTRIES` | `500` | Entry limit per cache and process |
+| `PROMPT_CACHE_SEMANTIC_THRESHOLD` | `0.96` | Minimum cosine similarity for answer reuse |
+| `RAG_TOP_K` | `6` | Default final chunk count |
+| `RAG_CANDIDATE_POOL` | `20` | Retrieval pool before filtering and reranking |
+| `RAG_HYBRID_SEARCH_ENABLED` | `true` | Add PostgreSQL English full-text rank to vector similarity |
+| `RAG_HYBRID_KEYWORD_WEIGHT` | `0.3` | Weight for the full-text boost |
+| `RAG_RERANKER_ENABLED` | `true` | Enable listwise LLM reranking |
+| `RAG_RERANKER_MAX_CANDIDATES` | `6` | Maximum candidates passed to the reranker |
+| `RAG_RERANKER_MAX_CHUNK_CHARS` | `400` | Maximum text per candidate passed to the reranker |
+| `RAG_MIN_SIMILARITY_THRESHOLD` | `0.40` | Minimum retrieval score before reranking |
+| `HISTORY_MAX_MESSAGES` | `20` | Recent messages loaded for prompt history |
+| `HISTORY_COMPACTION_ENABLED` | `true` | Summarize older prompt history when over the threshold |
+| `HISTORY_COMPACTION_TOKEN_THRESHOLD` | `1500` | Approximate token threshold that triggers compaction |
+| `HISTORY_COMPACTION_KEEP_LAST` | `4` | Recent messages kept verbatim during compaction |
+| `LLM_MAX_OUTPUT_TOKENS` | `512` | Base output cap. Style defaults vary and the generator counts streamed fragments |
+| `SESSION_MAX_TOKENS_BUDGET` | `25000` | Approximate session budget from stored message text |
+| `RATE_LIMIT_REQUESTS_PER_MINUTE` | `20` | Stream requests per client IP and session in a 60-second window |
+| `PROMPT_MIN_LENGTH` | `3` | Minimum prompt length after cleaning. The request schema also enforces its own bounds |
+| `PROMPT_MAX_LENGTH` | `2000` | Maximum prompt length after cleaning. The request schema also enforces its own bounds |
 
-Production validation rejects debug mode, the default database URL, non-PostgreSQL
-URLs and wildcard CORS origins.
+Production settings require a configured PostgreSQL URL and reject debug mode
+and wildcard CORS origins.
 
-## AI Development Framework
-
-`.agents/` contains the canonical agents, skills, workflows, policies and hooks.
-`AGENTS.md` and `CLAUDE.md` are generated entrypoints — edit `.agents/` and
-re-export instead of editing them directly.
+## Verification and evaluation
 
 ```bash
-python3 .agents/tools/validate.py --strict
-python3 .agents/tools/export.py --runtime all --check
+uv run pytest -q
+uv run ruff check .
+uv run ruff format --check .
+uv run ty check
 ```
 
-## Current Limitations
+The [test suite](tests/) uses in-memory SQLite and model doubles. SQLite uses a
+simplified retrieval path, so verify pgvector search, full-text scoring, and
+migrations against PostgreSQL. Verify real image and text generation with Ollama.
 
-- No authentication or per-user authorization yet.
-- Tests use SQLite; PostgreSQL behavior is validated separately through Alembic
-  and a live smoke check, not in CI.
-- No container image or deployment pipeline is defined.
+Run the [golden-set evaluator](evals/run_eval.py) against migrated PostgreSQL
+with Ollama running. Use a disposable database so the evaluation does not mix
+with application documents.
+
+```bash
+uv run python -m evals.run_eval --limit 3
+uv run python -m evals.run_eval --check-baseline
+```
+
+The runner seeds documents from [golden.jsonl](evals/golden.jsonl) and writes
+JSON results to `evals/results/`. `--reseed` deletes and re-embeds the existing
+`eval://` corpus. The LLM judge runs by default, with keyword metrics also
+recorded. Use the full dataset and default judge for the
+[baseline](evals/baseline.json) check.
+
+See [agent instructions](AGENT.md) and the [framework guide](.agents/README.md)
+for the repository workflows and documentation maintenance checks.

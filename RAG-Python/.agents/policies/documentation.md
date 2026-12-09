@@ -26,7 +26,7 @@ Update in the same change when affected:
 - **Operational behavior** — new jobs, queues, external dependencies, timeouts,
   retry policy, dashboards/alerts.
 - **Architecture decisions** — ADRs for durable or surprising choices.
-- **User-visible changes** — changelog or release notes.
+- **User-visible changes** — update the affected guide and any tracked changelog or release notes.
 - **Known limitations** — constraints, deferred work, accepted risks.
 
 ## 3. README
@@ -97,7 +97,7 @@ Do not write an ADR for routine implementation details.
 
 ## 7. Changelog and Release Notes
 
-- Follow the project's changelog format (Keep a Changelog by default).
+- Use the project's existing changelog format when a changelog is tracked.
 - Group by Added / Changed / Fixed / Deprecated / Removed / Security.
 - Describe user-visible impact, not internal refactors.
 - Call out breaking changes, migrations and required operator actions.
@@ -115,9 +115,8 @@ When a change adds operational behavior, document:
 
 ## 9. Agent Handoff Summaries
 
-Every completed task ends with the summary format in `AGENT.md` §12: summary,
-files, validation commands/results, behavior/contract changes, risks/follow-ups,
-approvals. Keep it factual:
+Use the [completion guidance](../../AGENT.md#completion-and-handoff) when
+reporting files, validation results, contract changes, and outstanding work.
 
 - distinguish verified from assumed;
 - report skipped checks and residual risk;
@@ -131,6 +130,6 @@ approvals. Keep it factual:
 - [ ] New env vars are documented in `.env.example`.
 - [ ] Migration/rollback steps are documented.
 - [ ] Durable decisions have an ADR.
-- [ ] User-visible changes have a changelog entry.
+- [ ] User-visible changes are documented in the relevant guide and any tracked changelog.
 - [ ] Docs contain no secrets, PII or stale instructions.
 - [ ] Links and file paths resolve.

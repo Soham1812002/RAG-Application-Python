@@ -1,6 +1,6 @@
 # Local RAG Application
 
-A local document question-answering application with a React UI, FastAPI
+A local document and image question-answering application with a React UI, FastAPI
 service, PostgreSQL with pgvector, and Ollama-hosted models. This guide covers
 the complete local development setup on Linux, macOS, and Windows.
 
@@ -12,25 +12,23 @@ embeddings, and chat history in PostgreSQL with the pgvector extension. Ollama
 runs on the host at `http://localhost:11434` and serves both language and
 embedding models locally.
 
-Document retrieval uses 768-dimensional `nomic-embed-text` embeddings and
-cosine similarity in pgvector. The backend filters low-similarity chunks, then
-uses the configured chat model for listwise LLM reranking and answer generation.
-Chat responses stream to the UI over server-sent events. Reranking and history
-compaction are enabled by default.
+Add PDF, Markdown, or text documents in the knowledge base, then ask Jarvis
+questions grounded in the indexed text. The chat also accepts image attachments
+when the configured Ollama model supports vision. The API streams responses
+with server-sent events. Hybrid retrieval, LLM reranking, history compaction,
+and first-turn answer caching are enabled by default.
 
 ## Prerequisites
 
-- **Python 3.12 or newer** and [`uv`](https://docs.astral.sh/uv/). `uv sync`
+- **Python 3.12 or newer** and [`uv`](https://docs.astral.sh/uv/). `uv sync --locked`
   creates the backend virtual environment and installs locked dependencies.
 - **Node.js 22.12+** (or 20.19+) with npm. Node.js 24 LTS is a suitable choice.
   The frontend uses Vite 7, which requires Node.js 20.19+ or 22.12+.
 - **Docker Engine with Docker Compose v2** on Linux, or **Docker Desktop** on
   macOS and Windows. Docker runs the PostgreSQL 17 + pgvector database.
 - **Ollama** installed and running on the host. The two local models require
-  several gigabytes of disk and memory. The `gemma4:e2b` download is about
-  4.6–7.5 GB, depending on the Ollama variant; `nomic-embed-text` is about
-  274 MB. Allow additional memory for inference and context. CPU inference works
-  but may be slower; a supported GPU is optional.
+  several gigabytes of disk and memory. Allow additional memory for inference and
+  context. CPU inference works but may be slower with larger models.
 - Git is needed to clone/update the project, and a modern browser is needed to
   use the UI.
 
@@ -138,8 +136,9 @@ Ollama keeps the model files locally. Keep the Ollama application/service
 running while using chat or ingesting documents. The model downloads are large;
 allow several gigabytes of free disk space. If your machine cannot run the
 default chat model comfortably, configure `OLLAMA_LLM_MODEL` to another
-Ollama-compatible chat model and pull that exact model first. Keep the embedding
-model compatible with the database's 768-dimensional vector column.
+Ollama-compatible chat model and pull that exact model first. Choose one with
+vision support to use image attachments. Keep the embedding model compatible
+with the database's 768-dimensional vector column.
 
 ## Configure local environment files
 
@@ -195,7 +194,7 @@ image downloads and initializes.
 In the same `RAG-Python` terminal:
 
 ```bash
-uv sync
+uv sync --locked
 uv run alembic upgrade head
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 ```
@@ -230,6 +229,14 @@ npm run dev
 Open <http://localhost:5173>. The first `npm ci` installs the exact frontend
 dependencies from `package-lock.json`; later starts only need `npm run dev`.
 
+## Smoke test the local setup
+
+Open the UI and add a short text document under **Documents**. Confirm that it
+has a chunk count, then start a new chat and ask a question answered by that
+document. A streamed answer checks both the embedding and chat models.
+With a vision-capable model, try attaching an image in the chat composer.
+The readiness probe checks PostgreSQL only.
+
 ## Stop and restart
 
 - Stop the API and UI with `Ctrl+C` in their terminals.
@@ -261,6 +268,7 @@ Backend commands (run inside `RAG-Python`):
 uv run pytest -q
 uv run ruff check .
 uv run ruff format --check .
+uv run ty check
 uv run alembic check
 ```
 
@@ -273,10 +281,11 @@ npm run build
 
 The API tests use SQLite and do not require PostgreSQL or Ollama. Live document
 ingestion and chat require the database, Ollama service, and both configured
-models.
+models. Run the migration check against a migrated PostgreSQL database.
 
 ## Project guides and key files
 
+- [Agent instructions and source map](AGENTS.md)
 - [Backend guide](RAG-Python/README.md)
 - [UI guide](RAG-UI/README.md)
 - [Backend environment example](RAG-Python/.env.example)

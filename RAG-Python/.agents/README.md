@@ -7,7 +7,7 @@ selects the workflow, agents and skills, then implements and verifies the change
 
 ## 1. Design Principles
 
-- **One source of truth.** `.agents/` is canonical. `CLAUDE.md`, `AGENTS.md`,
+- `AGENT.md` and `.agents/` define the canonical instructions. `CLAUDE.md`, `AGENTS.md`,
   `.claude/` and `.opencode/` are generated adapters.
 - **Minimal delegation.** Simple tasks are handled directly or by one implementer
   plus one reviewer. Full workflows are reserved for multi-layer or risky work.
@@ -31,7 +31,7 @@ CLAUDE.md                      # generated entrypoint (Claude Code, when exporte
 ├── manifest.yaml              # registry, project profile, commands, approval gates
 ├── README.md                  # this document
 ├── agents/<id>/AGENT.md       # eight specialized agents
-├── skills/<id>/SKILL.md       # five reusable procedures
+├── skills/<id>/SKILL.md       # reusable procedures
 ├── workflows/*.yaml           # three machine-readable workflow DAGs
 ├── policies/*.md              # binding engineering standards
 ├── hooks/                     # hook intents + runtime fallbacks
@@ -70,6 +70,7 @@ Request
 | Broken behavior | `bug-fixing` | planner, tester, one domain owner, reviewer (+ security/db) |
 | Structure only, same behavior | `refactoring` | planner, architect, tester, one domain owner, reviewer |
 | Review only | `code-review` skill | code-reviewer (+ security-reviewer) |
+| Docs audit or update | `documentation-maintenance` skill | orchestrator only |
 | Question / inspection | none | orchestrator only |
 
 Overlap is resolved by the dominant class. Do not run two full workflows for one
@@ -81,7 +82,7 @@ request.
 | --- | --- | --- |
 | `planner` | scoping, triage, task graph, delegation | no |
 | `architect` | contracts, boundaries, data design, ADRs | docs only |
-| `frontend-developer` | templates/HTMX/SPA integration | yes |
+| `frontend-developer` | React UI and API integration | yes |
 | `backend-developer` | FastAPI routes, schemas, services, DI | yes |
 | `database-engineer` | models, constraints, queries, migrations | yes |
 | `tester` | test matrix, tests, execution evidence | tests |
@@ -100,6 +101,7 @@ Pseudo-agents used only in workflow YAML: `orchestrator` (the primary agent) and
 | Structural change | `refactoring` |
 | Test work | `testing` |
 | Review | `code-review` |
+| Docs audit or update | `documentation-maintenance` |
 
 Load at most two at once. OpenCode discovers `.agents/skills` natively; other
 runtimes read `SKILL.md` explicitly.
@@ -150,25 +152,18 @@ python3 .agents/tools/export.py --runtime all --dry-run
 
 The exporter refuses to overwrite files it did not generate unless `--force` is
 given after review. Every generated file carries a marker; never hand-edit one.
-Edit `.agents/` and re-export.
+Edit the canonical sources and re-export. Run these commands from `RAG-Python/`.
+On a fresh checkout, generate adapters before running the all-runtime check.
+The backend `AGENTS.md` and `CLAUDE.md` are tracked; the generated native
+agent wrappers and skill links are local artifacts.
 
 ## 6. Project Profile and FastAPI Assumptions
 
-The repository now contains a scaffolded FastAPI task CRUD service. The
-authoritative profile, versions and commands live in `.agents/manifest.yaml`;
-agents must still verify the installed stack at runtime.
-
-- Runtime stack: Python 3.12 via uv, FastAPI, Pydantic v2 and
-  pydantic-settings, SQLAlchemy 2 async, psycopg 3, Alembic, uvicorn.
-- Test stack: pytest, pytest-asyncio, pytest-cov, HTTPX, aiosqlite,
-  Ruff and mypy (strict).
-- Production/local database is PostgreSQL; tests run against in-memory SQLite.
-- Run `uv sync` before validation and use the manifest commands (`uv run ...`).
-  Report missing tooling instead of claiming a step passed.
-- Migrations are explicit and must be reviewed for reversibility. Commits,
-  pushes, deployments and destructive migrations require explicit approval.
-- The recommended layout and conventions are in
-  `.agents/policies/coding-standards.md`.
+The [backend guide](../README.md) describes FastAPI, PostgreSQL with pgvector,
+Ollama inference, and pytest coverage. The [UI guide](../../RAG-UI/README.md)
+describes the React and Vite client. The [manifest](manifest.yaml) lists
+commands. Run `uv sync --locked` from `RAG-Python/` and `npm ci` from
+`RAG-UI/` before their respective checks.
 
 ## 7. Workflow Schema
 

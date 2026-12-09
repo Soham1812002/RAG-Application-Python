@@ -76,14 +76,14 @@ Rules:
 - Avoid `Any`; when unavoidable, isolate it at a boundary and validate the value.
 - Prefer precise container types (`Sequence`, `Mapping`) for inputs.
 - Pydantic models are the source of truth for external data shapes.
-- Run `mypy`/`pyright` when configured; do not add ignores without justification.
+- Run `uv run ty check` for backend type checking. Justify any type ignores.
 
 ## 5. Naming
 
 - `snake_case` functions/variables, `PascalCase` classes, `UPPER_SNAKE` constants.
 - Modules: short, lowercase, no plurals unless domain-appropriate.
 - Booleans read as predicates (`is_active`, `has_access`).
-- Route functions describe the action (`list_tasks`, `create_task`), not the
+- Route functions describe the action (`list_documents`, `ingest_document`), not the
   HTTP verb alone.
 - Database constraints/indexes follow the project's naming convention; keep it
   consistent across migrations.

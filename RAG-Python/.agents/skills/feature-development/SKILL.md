@@ -22,7 +22,7 @@ Do not use for:
 - a defect with existing intended behavior → `bug-fixing`;
 - a structural change with no behavior change → `refactoring`;
 - a question or read-only inspection → answer directly;
-- a one-file, non-sensitive change → orchestrator fast path (AGENT.md §5.4).
+- a one-file, non-sensitive change → the fast path in the framework guide.
 
 ## Required Context
 

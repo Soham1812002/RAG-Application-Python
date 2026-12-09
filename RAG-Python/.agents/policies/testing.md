@@ -33,7 +33,7 @@ tests/
   e2e/                 # optional
 ```
 
-- Names describe behavior: `test_create_task_rejects_blank_title`.
+- Use names that describe behavior, such as `test_ingest_document_rejects_blank_title`.
 - One behavior per test; one logical assertion group per test.
 - Use markers for slow/integration/e2e; keep the default suite fast.
 
@@ -132,10 +132,10 @@ uv run pytest -q
 uv run pytest -q --cov=app --cov-report=term-missing
 uv run ruff check .
 uv run ruff format --check .
-uv run mypy app
+uv run ty check
 ```
 
-Rules:
+The default API suite uses in-memory SQLite. Verify PostgreSQL retrieval and migrations on a disposable PostgreSQL instance. Run `npm run lint` and `npm run build` from `RAG-UI/` for UI changes.
 
 - Required checks must pass before review. Skips need a documented reason.
 - Run targeted tests during development, the full suite before completion.

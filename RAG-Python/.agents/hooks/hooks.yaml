@@ -139,14 +139,14 @@ hooks:
       security-sensitive changes to security-reviewer. Block completion on
       unresolved blocker or major findings.
     required: true
-    fallback: "The orchestrator enforces AGENT.md sections 10 and 13."
+    fallback: "The orchestrator applies the Approval and verification section of AGENT.md."
 
   - id: summary-on-stop
     event: task_complete
     purpose: Produce an evidence-based handoff.
     action: instruct
     instruction: >-
-      Emit the summary format from AGENT.md section 12: files, validation
+      Follow Completion and handoff in AGENT.md. Include files, validation
       commands and results, contract changes, risks, follow-ups and approvals.
       Never claim unrun checks.
     required: true
